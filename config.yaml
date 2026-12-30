@@ -1,0 +1,254 @@
+# Four-profile suite: identical hard cuts, different ranking.
+# Set selector.repo to the real GitHub URL once uploaded.
+# Dec >= -25 is provisional, not the confirmed SDSS footprint.
+selector:
+  name: trig_tde_sara_shared
+  owner: Sara Faris
+  chpc_username: u6080952
+  repo: ''
+  tag: 0.6.1
+  mode: singular
+discovery:
+  lookback_days: 20.0
+  pool_days: 20.0
+  surveys:
+  - LSST
+  - ZTF
+  max_query_rows: 10000
+  page_size: 1000
+  max_history_targets: 1000
+  tns_mode: reported
+  tns_seeds: true
+  max_tns_seeds: 30
+  tns_staged_file: null
+  crossmatch_radius_arcsec: 0.7
+  mag_limit: 23.0
+  history_batch_size: 10
+  counterpart_max_seconds: 90.0
+cuts:
+  mag_limit: 21.0
+  nuclear_radius_arcsec: 1.0
+  min_detections: 2
+  min_nights: 2
+  enforce_min_detections: true
+  exclude_fading: false
+  sherlock_classes:
+  - NT
+  - SN
+  include_agn: false
+  excluded_tns_prefixes:
+  - SN
+  - CV
+  - VS
+  - AGN
+  exclude_confirmed_sne: true
+  blue_limits:
+    g-r: 0.3
+    r-i: 0.2
+    i-z: 0.2
+    c-o: 0.3
+  ranking_only_colour_pairs:
+  - c-o
+  colour_dt_days: 1.0
+  colour_sigma: 2.0
+  rise_window_days: 20.0
+  min_rise_span_days: 0.5
+  min_rise_bins: 2
+  trend_sigma: 2.0
+  possible_rise_sigma: 1.0
+  max_rise_rate: 0.4
+  max_reduced_chi2: 25.0
+  bin_days: 0.5
+  recent_rise_window_days: 6.0
+  min_recent_rise_span_days: 0.5
+  rate_fit_order: 2
+  min_quadratic_bins: 5
+  snr_min: 5.0
+  quality_min: 0.5
+  max_current_mag_age_days: 3.0
+  dec_min: -25.0
+  dec_max: 90.0
+  fade_sigma: 3.0
+  rate_sigma: 2.0
+  red_limits:
+    g-r: 0.6
+    r-i: 0.5
+    i-z: 0.5
+    c-o: 0.6
+  max_colour_error: 0.25
+  exclude_confirmed_tdes: true
+ranking:
+  top_n: 50
+  blue_preference:
+    g-r: 0.2
+    r-i: 0.1
+    i-z: 0.1
+    c-o: 0.0
+  colour_weight: 0.55
+  rise_weight: 0.45
+  colour_scale_mag: 0.15
+  ea_bonus: 0.0
+  ep_bonus: 0.0
+  tde_bonus: 0.0
+  order: blue_currently_rising_first
+  long_rise_bonus: 0.08
+  long_rise_min_days: 15.0
+  long_rise_history_days: 120.0
+context:
+  ea_file: null
+  ea_radius_arcsec: 2.0
+  agn_file: null
+  # Database queries can replace the local files after sdss6db column/index verification.
+  desi_agn_db_sql: null
+  sdss_agn_db_sql: null
+  db_query_timeout_seconds: 60.0
+  gaia_db_sql: null
+  gaia_file: null
+  gaia_radius_arcsec: 1.0
+  gaia_sigma: 5.0
+  # Shared review evidence only. A local joined extract overrides sdss6db.
+  ps1_enabled: true
+  ps1_file: null
+  ps1_radius_arcsec: 2.0
+  ps1_pointlike_threshold: 0.90
+  desi_agn_file: ~/TDE_private/desi_dr1_agn_index.csv
+  desi_agn_required: true
+  desi_agn_radius_arcsec: 1.0
+  desi_agn_include_qso: true
+  desi_agn_allowed_zwarn:
+  - 0
+  desi_agn_veto_bits:
+  - RR
+  - MGII
+  - QN
+  - QN_BGS
+  - QN_ELG
+  - QN_VAR_WISE
+  - BPT_ANY_SY
+  - OPT_OTHER_AGN
+  - UV
+  ep_file: null
+  ep_max_dt_days: 30.0
+  known_tde_file: null
+  known_tde_radius_arcsec: 1.0
+  sdss_agn_file: ~/TDE_private/sdss_agn_index.csv
+  milliquas_agn_file: null
+  wise_agn_file: null
+tns:
+  photometry: true
+  trusted_difference_instruments: []
+  band_map: {}
+  cache_hours: 24.0
+  min_request_interval_seconds: 3.0
+  max_new_objects: 30
+  max_seconds: 90.0
+  snapshot_max_seconds: 90.0
+atlas:
+  enabled: true
+  top_n: 10
+  lookback_days: 120.0
+  refresh_days: 1.0
+  max_pending_checks: 10
+  wait_for_results: true
+  poll_seconds: 60.0
+observing:
+  cadence: dark_1x4
+  n_exposures: 4
+  dark_only: true
+  fiber_type: BOSS
+  ir_brightness: F
+  ir_policy_confirmed: false
+  valid_days: 2.0
+  search_radius: 1.0
+runtime:
+  output_root: outputs
+  cache_dir: cache
+  hourly_budget: 85
+  request_budget: 80
+  timeout_seconds: 30
+  max_runtime_seconds: 2400.0
+  history_cache_hours: 168.0
+  reserve_output_seconds: 180.0
+  reserve_atlas_seconds: 600.0
+ml:
+  enabled: true
+  max_targets: 10000
+  cache_hours: 24.0
+  contaminant_probability: 0.7
+  contaminant_classes:
+  - QSO
+  - Quasar
+  - Blazar
+  - BL Lac
+  - CV
+  - CV/Nova
+  - Nova
+  - YSO
+  - VS
+  - Variable Star
+  - LPV
+  - Mira
+  - SR
+  - RRL
+  - RR Lyrae
+  - RRab
+  - RRc
+  - CEP
+  - Cepheid
+  - DSCT
+  - delta Scuti
+  - EA
+  - EB/EW
+  - ECL
+  - EB
+  - EW
+  - RRLab
+  - RRLc
+  max_seconds: 600.0
+  shortlist_max_seconds: 90.0
+  stale_cache_hours: 720.0
+  stellar_probability: 0.6
+  stellar_classes:
+  - CV
+  - CV/Nova
+  - Nova
+  - YSO
+  - VS
+  - Star
+  - Stellar
+  - Variable
+  - Variable Star
+  - LPV
+  - Mira
+  - SR
+  - RRL
+  - RR Lyrae
+  - RRab
+  - RRc
+  - RRLab
+  - RRLc
+  - CEP
+  - Cepheid
+  - DSCT
+  - delta Scuti
+  - EA
+  - EB/EW
+  - ECL
+  - EB
+  - EW
+  - Periodic-Other
+  - RSCVn
+alerce:
+  enabled: true
+  lookback_days: 120.0
+  cache_hours: 24.0
+  workers: 12
+  min_interval_seconds: 0.5
+  max_requests: 1200
+  max_lag_days: 1.0
+  max_seconds: 600.0
+suite:
+  enabled: true
+  tde_bonus: 0.1
+  wise_penalty: 0.1
+  footprint_confirmed: false
