@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Download the latest completed Utah run, then plot it locally. Read-only on Utah.
 set -euo pipefail
-repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_dir"
 tde_python="${TDE_PYTHON:-${repo_dir}/.venv/bin/python}"
 tde_local_root="${TDE_LOCAL_ROOT:-${HOME}/TDE_selector_runs}"
@@ -11,11 +11,11 @@ if [[ -z "${TDE_UTAH_ROOT:-}" ]]; then
   tde_local_root="$tde_local_root/${TDE_PROFILE:-trig_tde_sara_physical}"
 fi
 if [[ ! -x "$tde_python" ]]; then
-  echo 'Create the Mac environment first; see MAC_SETUP.md.' >&2
+  echo 'Create the Mac environment first; see README.md.' >&2
   exit 1
 fi
-"$tde_python" -c 'from review_candidates import check_dependencies; check_dependencies()' \
-  2>/dev/null || { echo 'Install plotting packages first: uv pip install --python .venv/bin/python -r requirements-review.txt' >&2; exit 1; }
+"$tde_python" -c 'from tools.review_candidates import check_dependencies; check_dependencies()' \
+  2>/dev/null || { echo 'Install plotting packages first: uv pip install --python .venv/bin/python -r tools/requirements-review.txt' >&2; exit 1; }
 # Short private socket path works within macOS's SSH socket-length limit.
 tde_socket_dir="$(mktemp -d /tmp/tde-review.XXXXXX)"
 chmod 700 "$tde_socket_dir"
@@ -36,7 +36,7 @@ tde_completed="$(ssh "${tde_ssh_options[@]}" -- "$tde_remote" \
 tde_run_path="${tde_completed%/config_used.yaml}"
 tde_run_name="${tde_run_path##*/}"
 if [[ ! "$tde_run_name" =~ ^[0-9]{8}T[0-9]{6}(_[0-9]{6})?[-+][0-9]{4}(_[0-9]+)?$ ]]; then
-  echo 'No completed timestamped Utah run found, or unexpected SSH output. See MAC_SETUP.md for manual copying.' >&2
+  echo 'No completed timestamped Utah run found, or unexpected SSH output. See README.md for manual copying.' >&2
   exit 1
 fi
 mkdir -p "${tde_local_root}/utah"
@@ -44,5 +44,5 @@ echo "Downloading Utah run ${tde_run_name}"
 scp "${tde_ssh_options[@]}" -r -- "${tde_remote}:${tde_run_path}" "${tde_local_root}/utah/"
 cleanup
 trap - EXIT
-"$tde_python" "${repo_dir}/review_candidates.py" \
+"$tde_python" "${repo_dir}/tools/review_candidates.py" \
   --run-dir "${tde_local_root}/utah/${tde_run_name}" --open "$@"

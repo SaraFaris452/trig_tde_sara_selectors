@@ -12,5 +12,5 @@
 #SCRON --output=/uufs/chpc.utah.edu/common/home/u6080952/TDE_selector_suite/slurm-trig_tde_sara-daily-%j.out
 #SCRON --open-mode=append
 #SCRON --export=ALL
-0 11 * * * /bin/bash -lc 'unset TDE_RECOVER_RUN TDE_REFRESH_RUN; export SLURM_SUBMIT_DIR="$HOME/TDE_selector_suite"; exec /bin/bash "/uufs/chpc.utah.edu/common/home/u6080952/TDE_selector_suite/slurm_live.sbatch" --publish-run'
+0 11 * * * /bin/bash -lc 'unset TDE_RECOVER_RUN TDE_REFRESH_RUN; export SLURM_SUBMIT_DIR="$HOME/TDE_selector_suite"; exec /bin/bash "/uufs/chpc.utah.edu/common/home/u6080952/TDE_selector_suite/slurm/slurm_live.sbatch" --publish-run'
 # END trig_tde_sara_daily

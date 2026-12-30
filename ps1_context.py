@@ -19,7 +19,7 @@ def spatial_query(columns):
         if optional and not found:
             return None
         if len(found)!=1 or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*",found[0]):
-            raise ValueError(f"Check triggerdb.{table} column mapping for {name} in inspect_sdss6db.sql")
+            raise ValueError(f"Check triggerdb.{table} column mapping for {name} in sql/inspect_sdss6db.sql")
         alias = "s" if table==STACK else "p"
         return f'{alias}."{found[0]}"'
     ra,dec,oid = [field(STACK,n) for n in ("rastack","decstack","objid")]

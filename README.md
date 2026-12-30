@@ -1,58 +1,118 @@
-# SDSS-VI TDE selector suite v0.6.3
+# SDSS-VI TDE selectors · v0.6.4
 
-One Lasair/ALeRCE/TNS discovery and light-curve run; one shared ATLAS top-10
-enrichment; four separate singular TRIGGER snapshots, each with up to 50 targets.
-All retain the existing SDSS-VI target CSV columns, magnitude triples and
-metadata schema. Scores are ranking scores, not calibrated TDE probabilities.
+One run retrieves recent transients and checks the catalogs once. All four
+profiles share the ATLAS top 10 and each returns up to 50 targets.
 
-| Selector (unique Collector name) | Physical and confirmed-AGN/ML cuts | Extra rank adjustment |
-|---|---|---|
-| trig_tde_sara_physical | Yes | None |
-| trig_tde_sara_wise | Yes | WISE R90 AGN match: −0.10 |
-| trig_tde_sara_atat | Yes | +0.10 × ATAT P(TDE) |
-| trig_tde_sara_bhrf | Yes | +0.10 × BHRF P(TDE) |
+| Profile | Ranking within each physical priority tier |
+|---|---|
+| [C1 physical](profiles/physical/README.md) | Blue color and current rise, with a long-rise bonus |
+| [C2 WISE](profiles/wise/README.md) | C1 minus 0.10 for a WISE R90 AGN match |
+| [C3 ATAT](profiles/atat/README.md) | C1 plus 0.10 × ATAT P(TDE) |
+| [C4 BHRF](profiles/bhrf/README.md) | C1 plus 0.10 × BHRF P(TDE) |
 
-Shared cuts: nuclear offset <1 arcsec; TNS-reported active transient, Sherlock
-NT or SN; reject confirmed TNS TDE/SN/AGN/stellar classes; two significant
-detections on separate MJD nights; newest confirmed mag ≤21; recent 20-day
-activity; exclude strongly red or excessively fast-rising objects. Prefer
-blue and currently rising candidates, with a supported long rise bonus.
-Peak and fading candidates remain eligible at lower priority. g−r, r−i,
-i−z are primary colors; c−o is ranking-only. Dec ≥−25° is a provisional
-northern cut, **not the official SDSS footprint**. ML veto only when both
-fresh complete ATAT and BHRF models of the same native counterpart agree
-on stellar family P>0.6 or AGN family P>0.7. Missing/one-model evidence is
-flagged, never vetoed. No ML SN-only veto. WISE-only AGN evidence never vetoes.
-ML bonus/penalty changes ranking within the physical priority tier. Gaia DR3
-match is shared by all: flag significant positive parallax or proper motion
-(approximate 5σ), not a hard veto; simple Gaia proximity is not stellar proof.
+Milliquas and WISE are pending. C2 matches C1 until WISE is connected.
+The SDSS QSO veto provisionally requires has_vi=1 and positive finite z_vi.
+Confirm this interpretation and the provisional Dec ≥ −25° cut before deployment.
 
-## PS1 review across all four selectors
-The four profiles share batched PS1 Stack searches and join PS1-PSC by
-object ID. Review the nearest separation, point-source score and other
-neighbours in candidate_audit.csv or selection_reasons.csv. These checks
-leave the Sherlock offset cut, priorities and Collector CSV unchanged.
-See [PS1 setup](CATALOG_SETUP.md#ps1-stack-and-psc) before a live run.
+## Utah setup
 
-## Setup and real test
-See [UTAH_SETUP.md](UTAH_SETUP.md) and [CATALOG_SETUP.md](CATALOG_SETUP.md).
-The live configuration uses sdss6db for DESI, SDSS, Gaia and both PS1 tables.
-Run `python check_catalogs.py` first. See CATALOG_SETUP.md for the provisional
-SDSS QSO rule and private database authentication. Milliquas and WISE can be
-added later. Without WISE the WISE and physical rankings coincide.
+First checkout only, from your Utah home directory
 
-From the cloned repository on Utah:
 ```bash
-sbatch slurm_live.sbatch
-squeue -M notchpeak -u u6080952
+git clone https://github.com/SaraFaris452/trig_tde_sara_selectors.git ~/TDE_selector_suite
 ```
-This submits a single live draft test. Test output: `~/TDE_selector_tests/outputs/<selector>/<run-id>/`.
-Each has target CSV, ranked list, full audit, selection reasons and draft YAML.
 
-## Publication readiness
-Do not activate the new daily schedule until all four names/directories are
-approved by TRIGGER, all five catalog sources are verified/configured, footprint/IR policy
-confirmed, the real run validated and Collector ingestion/weights/status R
-confirmed. One scheduler entry replaces the old managed entry when deliberately
-installed; 11:00 Utah local time. The old production run is not changed by
-cloning or testing this repository. See UTAH_SETUP.md.
+For an existing checkout, run these commands on Utah
+
+```bash
+cd ~/TDE_selector_suite
+git pull --ff-only
+export DUE_ROOT="${DUE_ROOT:-/uufs/chpc.utah.edu/common/home/sdss10/sdss6work/due}"
+source "$DUE_ROOT/selectors/u6080952/trig_tde_sara/.venv/bin/activate"
+export PYTHONPATH="$PWD/.deps${PYTHONPATH:+:$PYTHONPATH}"
+python -c 'import psycopg' || python -m pip install --target "$PWD/.deps" -r requirements-db.txt
+python -u check_catalogs.py
+```
+
+The read-only check asks for the database password and reports indexes and
+timings for two positions. It uses Q3C cones for DESI, SDSS, Gaia and PS1
+Stack, with PS1-PSC joined by object ID. For Slurm, configure private libpq
+authentication (e.g. ~/.pgpass with mode 600) on Utah. Keep broker credentials
+in ~/TDE_private/credentials.env. Never commit passwords or catalog extracts.
+
+## One real test
+
+Check for an active daily job first. Both versions share the production cache.
+Wait for a running selector to finish before submitting.
+
+```bash
+squeue -M notchpeak -u u6080952
+sbatch slurm/slurm_live.sbatch
+```
+
+Save the printed job ID. Check it with `sacct -M notchpeak -j JOBID`.
+The log is `slurm-trig_tde_sara_suite-JOBID.out`. Find the latest run with
+
+```bash
+ls -dt ~/TDE_selector_tests/outputs/trig_tde_sara_physical/20*T* | head -1
+```
+
+All profiles use that timestamp under ~/TDE_selector_tests/outputs/.
+Read ranked_candidates.csv, selection_reasons.csv, candidate_audit.csv and
+validation.json. Test metadata ends in _draft.yaml. The _targets.csv file
+retains the SDSS-VI format. A draft may have incomplete input coverage.
+
+## Download one run on your Mac
+
+Replace RUN_ID with the Utah timestamp. This downloads all four profiles.
+
+```bash
+RUN=RUN_ID
+mkdir -p "$HOME/TDE_selector_runs/utah/$RUN"
+for profile in physical wise atat bhrf; do
+  dest="$HOME/TDE_selector_runs/utah/$RUN/$profile"
+  mkdir -p "$dest"
+  scp -r "u6080952@granite1.chpc.utah.edu:TDE_selector_tests/outputs/trig_tde_sara_${profile}/$RUN/." "$dest/"
+done
+```
+
+For optional plots, install `python -m pip install -r tools/requirements-review.txt`
+in a Mac virtual environment. From the checkout run
+`python tools/review_candidates.py --run-dir "$HOME/TDE_selector_runs/utah/$RUN/physical" --open`.
+For offline tests install tests/requirements-test.txt and run `python -m pytest -q`.
+
+## Shared selection
+
+TNS-reported active objects, 20-day window, Sherlock NT or SN, offset <1″,
+two significant detections on separate MJD nights and latest magnitude ≤21.
+Exclude known TNS TDEs, SNe, AGNs and stars, spectroscopic AGN matches,
+strongly red sources and excessively rapid rises. Prefer blue, rising objects.
+Peak and fading objects remain eligible. Colors use g−r, r−i, i−z and a
+ranking-only c−o fallback. Gaia astrometry and PS1 morphology flag cases
+for review. ML alone rejects only with fresh complete ATAT and BHRF agreement
+on the same counterpart for stellar probability >0.6 or AGN probability >0.7.
+
+<details>
+<summary>Catalog options and later daily deployment</summary>
+
+For private local alternatives set the corresponding context.*_db_sql paths
+to null and configure *_file. Use desi_agn.py to build the DESI index and
+agn_catalogs.py for SDSS, Milliquas or WISE. The WISE input must be an
+R90-selected list with source_id,ra,dec. Milliquas accepts v8 fixed-width
+text or a CSV with ra,dec,name,type,z,cite,zcite. Offline replay requires
+local inputs or explicit missing-catalog test settings.
+
+The suite currently requires all configured publication gates including
+Milliquas and WISE, footprint and IR confirmation, and complete input coverage.
+Coordinate the four SAS directories, nuclear category, weights and ingestion
+with the Collector team. See slurm/collector_stanza.yaml for proposed entries.
+
+Preview with `python slurm/install_daily_schedule.py`. Only after testing and
+approval, on Notchpeak, use `python slurm/install_daily_schedule.py --install`.
+This replaces the previous managed entry and backs it up. Verify with
+`scrontab -l` and `TZ=America/Denver squeue -M notchpeak -u u6080952`.
+The requested time is 11:00 Utah local time. Queuing may delay execution.
+Production writes singular snapshots under
+`${DUE_ROOT}/selectors/u6080952/<selector>/<timestamp>/`.
+
+</details>

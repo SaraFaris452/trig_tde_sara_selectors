@@ -32,4 +32,4 @@ if [[ ! -r "${TDE_ENV_FILE:-$HOME/TDE_private/credentials.env}" ]]; then
     echo "Missing private credentials: ~/TDE_private/credentials.env"
     exit 1
 fi
-exec bash ./run_utah.sh "$@"
+exec bash ./slurm/run_utah.sh "$@"
