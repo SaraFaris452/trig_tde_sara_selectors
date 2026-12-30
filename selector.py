@@ -49,7 +49,7 @@ import selector_suite
 import shutil
 from copy import deepcopy
 iers.conf.auto_download = False
-VERSION = "0.6.2"
+VERSION = "0.6.3"
 LOG = logging.getLogger("trig_tde_sara")
 ENDPOINTS = {"LSST": "https://api.lasair.lsst.ac.uk/api", "ZTF": "https://lasair-ztf.lsst.ac.uk/api"}
 DEFAULTS = {

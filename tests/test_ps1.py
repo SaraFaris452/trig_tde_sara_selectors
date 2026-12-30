@@ -25,7 +25,7 @@ def test_mapping():
     fields={ps.STACK:["objID","ra_stack","decStack","primaryDetection"],ps.PSC:["objid","ps_score"]}
     q=ps.spatial_query(fields)
     assert 'LEFT JOIN triggerdb.ps1_psc' in q and 'p."objid"=s."objID"' in q
-    assert 's."primaryDetection"' in q and q.count("%s")==1 and 'q3c_join' in q
+    assert 's."primaryDetection"' in q and q.count("%s")==3 and 'q3c_radial_query' in q
     fields[ps.STACK].pop()
     assert "primaryDetection" not in ps.spatial_query(fields)
     fields[ps.PSC].pop()
@@ -88,12 +88,13 @@ def test_db_binding(monkeypatch):
         def __enter__(self): return self
         def __exit__(self,*args): pass
         def cursor(self): return self
-        def execute(self,q,params=None):
+        def execute(self,q,params=None,prepare=False):
             if params:
-                assert json.loads(params[0])[0]["radius_deg"]==pytest.approx(2/3600)
+                assert params[2]==pytest.approx(2/3600)
                 assert 'LEFT JOIN triggerdb.ps1_psc' in q
                 from types import SimpleNamespace
                 self.description=[SimpleNamespace(name=k) for k in ("objid","ra","dec","ps_score")]
+        def fetchone(self): return ([{"Plan":{"Node Type":"Index Scan","Index Name":"ps1_idx"}}],)
         def fetchall(self):
             return [(ps.STACK,k) for k in ("objid","rastack","decstack")]+[(ps.PSC,k) for k in ("objid","ps_score")]
         def fetchmany(self,n): return [("123",10.,0.,.99)]

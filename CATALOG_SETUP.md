@@ -62,7 +62,7 @@ check table visibility and Q3C availability. No full PS1 download is needed.
 The code resolves case and underscore variants of raStack, decStack,
 objID and ps_score. It filters primaryDetection when present. If that
 column is absent, confirm that the loaded stack table was prefiltered.
-A single Q3C join retrieves stack neighbours within 2 arcsec of the
+Q3C cone searches retrieve stack neighbours within 2 arcsec of the
 transient. The left join on objID keeps stack sources lacking a PSC score.
 Check ps1_neighbours for every match. The closest stack source is a possible
 counterpart. A galaxy association still requires review.
@@ -78,3 +78,25 @@ objid,ra,dec,ps_score and optional primaryDetection. Use ICRS degrees and
 preserve IDs as strings. Offline replay reuses saved PS1 evidence at the
 original radius unless a local extract is supplied. Set context.ps1_enabled
 to false to disable these checks.
+
+## Checking the Utah query plans
+
+From the Utah checkout with your existing Python environment activated, run
+
+```bash
+export PYTHONPATH="$HOME/TDE_selector_suite/.deps${PYTHONPATH:+:$PYTHONPATH}"
+python -u check_catalogs.py
+```
+
+The test prints each query label, indexes used and elapsed seconds. It
+uses two test positions. The full run uses up to eight positions per batch.
+The suite checks EXPLAIN for the first batch of each size per catalog.
+If the plan includes a sequential scan or lacks an index, the suite retries
+single cones and stops that catalog lookup if the single plan also fails.
+This checks representative plans. Later batches can still have different
+plans. The statement timeout stays at 60 seconds. The elapsed-time check
+also stops new batches once the catalog budget is exhausted.
+
+All three SQL files now accept three bound numbers in order (RA, Dec,
+radius in degrees). Install the SQL files together with db_catalogs.py and
+ps1_context.py. The physical cuts and positional radii have not changed.

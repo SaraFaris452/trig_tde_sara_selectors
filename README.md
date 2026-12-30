@@ -1,4 +1,4 @@
-# SDSS-VI TDE selector suite v0.6.2
+# SDSS-VI TDE selector suite v0.6.3
 
 One Lasair/ALeRCE/TNS discovery and light-curve run; one shared ATLAS top-10
 enrichment; four separate singular TRIGGER snapshots, each with up to 50 targets.
@@ -28,7 +28,7 @@ match is shared by all: flag significant positive parallax or proper motion
 (approximate 5σ), not a hard veto; simple Gaia proximity is not stellar proof.
 
 ## PS1 review across all four selectors
-The suite makes one shared spatial query to PS1 Stack and joins PS1-PSC by
+The four profiles share batched PS1 Stack searches and join PS1-PSC by
 object ID. Review the nearest separation, point-source score and other
 neighbours in candidate_audit.csv or selection_reasons.csv. These checks
 leave the Sherlock offset cut, priorities and Collector CSV unchanged.

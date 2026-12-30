@@ -14,7 +14,7 @@ def test_db_defaults_and_matching(monkeypatch):
             seen.append('ps1')
             return pd.DataFrame([['555',20.,0.,.99]],columns=['objid','ra','dec','ps_score'])
         sql=path.read_text()
-        assert sql.count('%s')==1 and "q3c_join(t.ra,t.dec," in sql
+        assert sql.count('%s')==3 and "q3c_radial_query(" in sql
         seen.append(path.stem)
         if path.stem=='desi':
             assert 'triggerdb.agngal_desi_v1_0' in sql

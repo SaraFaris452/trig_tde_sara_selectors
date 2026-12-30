@@ -1,10 +1,5 @@
-"""Optional read-only database adapter. SQL must be supplied after schema validation.
-
-A query accepts one bound JSON value (%s) containing candidate ra/dec and radius.
-Return raw DESI INDEX_COLUMNS or normalized agn_catalogs.COLUMNS, with only
-nearby rows. A query with zero matches is a successful, empty result.
-"""
-import json
+"""Read-only Q3C cone searches. Bind RA, Dec and radius in degrees."""
+import time
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,19 +7,79 @@ import pandas as pd
 import desi_agn
 import agn_catalogs
 
+BATCH_SIZE = 8
+MAX_ROWS = 1_000_000
+
+
+def plan_nodes(plan):
+    yield plan
+    for child in plan.get("Plans", []):
+        yield from plan_nodes(child)
+
+
+def run_cones(cur, query, rows, label, timeout, verbose=False):
+    """Each UNION branch has a constant centre. Probe each new batch shape."""
+    checked=set()
+    data=set()
+    columns=None
+    started=time.monotonic()
+    positions=list(dict.fromkeys(rows))
+    batch_size=BATCH_SIZE
+    start=0
+    if not positions:
+        cur.execute("SELECT * FROM (" + query + ") AS empty WHERE false",
+                    (0.,0.,1./3600),prepare=False)
+        return pd.DataFrame(columns=[c.name for c in cur.description])
+    while start < len(positions):
+        if time.monotonic()-started >= timeout:
+            raise ValueError(f"{label} exceeded {timeout}s across batches after {start} positions")
+        batch=positions[start:start+batch_size]
+        params=tuple(x for pos in batch for x in pos)
+        statement=" UNION ALL ".join(["("+query+")"]*len(batch))
+        if len(batch) not in checked:
+            cur.execute("EXPLAIN (FORMAT JSON) "+statement,params,prepare=False)
+            nodes=list(plan_nodes(cur.fetchone()[0][0]["Plan"]))
+            scans={n.get("Relation Name","unknown") for n in nodes if n["Node Type"]=="Seq Scan"}
+            indexes={n["Index Name"] for n in nodes if "Index Name" in n}
+            if scans or not indexes:
+                if len(batch)>1:
+                    batch_size=1
+                    continue
+                raise ValueError(f"{label} lookup skipped: no safe indexed plan. Sequential scans: {sorted(scans)}")
+            checked.add(len(batch))
+            if verbose:
+                print(f"{label}: {len(batch)} position(s), indexes {sorted(indexes)}",flush=True)
+        cur.execute(statement,params,prepare=False)
+        columns=[c.name for c in cur.description]
+        result=cur.fetchmany(MAX_ROWS+1)
+        if len(result)>MAX_ROWS:
+            raise ValueError(f"{label} result exceeded row limit")
+        data.update(result)
+        if len(data)>MAX_ROWS:
+            raise ValueError(f"{label} result exceeded row limit")
+        start+=len(batch)
+    if verbose:
+        print(f"{label} OK, {len(data)} unique rows in {time.monotonic()-started:.2f}s",flush=True)
+    return pd.DataFrame(sorted(data,key=str),columns=columns)
+
+
 def query_rows(candidates, query_file, radius, timeout=60, *, ps1=False):
     try:
         import psycopg
     except ImportError:
         raise ValueError("Install requirements-db.txt to use SDSS database queries") from None
     query = "" if ps1 else Path(query_file).read_text().strip()
-    if not ps1 and (not query or query.count("%s") != 1):
-        raise ValueError("Database query must have exactly one bound %s JSON parameter")
+    label="PS1 Stack + PSC" if ps1 else Path(query_file).stem.upper()
+    verbose=os.getenv("TDE_CHECK_CATALOGS")=="1"
+    if verbose:
+        print("Checking",label,flush=True)
+    if not ps1 and (not query or query.count("%s") != 3):
+        raise ValueError("Expected three bound cone parameters. Update the sql directory.")
     rows = []
     for row in candidates[["ra","dec"]].to_dict("records"):
         ra, dec = (pd.to_numeric(row[k],errors="coerce") for k in ("ra","dec"))
         if desi_agn.valid_positions(ra,dec):
-            rows.append({"ra":float(ra),"dec":float(dec),"radius_deg":radius/3600.})
+            rows.append((float(ra),float(dec),float(radius)/3600.))
     # Credentials are obtained by libpq environment or ~/.pgpass; never saved
     # in the suite metadata or committed to GitHub.
     try:
@@ -41,15 +96,11 @@ def query_rows(candidates, query_file, radius, timeout=60, *, ps1=False):
                     for table,column in cur.fetchall():
                         columns.setdefault(table,[]).append(column)
                     query=ps1_context.spatial_query(columns)
-                cur.execute(query,(json.dumps(rows),))
-                if cur.description is None:
-                    raise ValueError("Database query must return a table")
-                result=cur.fetchmany(1_000_001)
-                if len(result)>1_000_000:
-                    raise ValueError("Unexpectedly large crossmatch result; verify SQL spatial restriction")
-                return pd.DataFrame(result,columns=[c.name for c in cur.description])
+                return run_cones(cur,query,rows,label,timeout,verbose)
     except psycopg.Error as exc:
-        raise ValueError("SDSS catalog query failed ("+type(exc).__name__+"); check credentials, table schema, indexes and network access") from None
+        reason = getattr(exc.diag,"message_primary",None) or type(exc).__name__
+        raise ValueError(f"{label} database error ({type(exc).__name__}): {reason}") from None
+
 
 def match(candidates, prefix, query_file, radius, config, check_time=None):
     if candidates.empty:

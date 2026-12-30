@@ -25,19 +25,16 @@ def spatial_query(columns):
     ra,dec,oid = [field(STACK,n) for n in ("rastack","decstack","objid")]
     pid,score = [field(PSC,n) for n in ("objid","psscore")]
     primary = field(STACK,"primarydetection",True)
-    where = f"WHERE {primary}::text IN ('1','t','true')" if primary else ""
+    primary_filter = f"AND {primary}::text IN ('1','t','true')" if primary else ""
     return f"""
-    WITH targets AS (
-      SELECT * FROM jsonb_to_recordset(%s::jsonb)
-        AS t(ra double precision, dec double precision, radius_deg double precision)
-    )
     SELECT DISTINCT {oid}::text AS objid, {ra} AS ra, {dec} AS dec, {score} AS ps_score
-    FROM targets t JOIN triggerdb.ps1_stack_object s
-      ON q3c_join(t.ra,t.dec,{ra},{dec},t.radius_deg)
+    FROM triggerdb.ps1_stack_object s
     LEFT JOIN triggerdb.ps1_psc p ON {pid}={oid}
-    {where}
+    WHERE q3c_radial_query({ra},{dec},%s::float8,%s::float8,%s::float8)
+    {primary_filter}
     LIMIT 1000001
     """
+
 
 def match_rows(candidates,rows,radius,threshold,status=None):
     out=candidates.copy()
