@@ -116,6 +116,7 @@ def test_full_publication_mock(tmp_path,monkeypatch):
     path=tmp_path/"desi.csv"
     pd.DataFrame([[123,0.,0.,"QSO",2,0,.3,59000]],columns=s.desi_agn.INDEX_COLUMNS).to_csv(path,index=False)
     cfg["context"]["desi_agn_file"]=str(path)
+    cfg["context"].update(sdss_agn_db_sql=None,gaia_db_sql=None,desi_agn_db_sql=None)
     for prefix in ("sdss_agn","milliquas_agn","wise_agn"):
         path=tmp_path/(prefix+".csv")
         pd.DataFrame([["123",0.,0.,"wise_candidate" if prefix=="wise_agn" else "confirmed","QSO",.2,"test"]],columns=agn.COLUMNS).to_csv(path,index=False)

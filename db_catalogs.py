@@ -36,7 +36,7 @@ def query_rows(candidates, query_file, radius, timeout=60, *, ps1=False):
                 if ps1:
                     import ps1_context
                     cur.execute("""SELECT table_name,column_name FROM information_schema.columns
-                                WHERE table_schema='trigger' AND table_name IN ('ps1_stack_object','ps1_psc')""")
+                                WHERE table_schema='triggerdb' AND table_name IN ('ps1_stack_object','ps1_psc')""")
                     columns={}
                     for table,column in cur.fetchall():
                         columns.setdefault(table,[]).append(column)

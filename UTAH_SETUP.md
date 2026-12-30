@@ -11,16 +11,16 @@ The scripts reuse the original production .venv, cache and private credentials
 under the existing SDSS directory; do not run the old and new jobs simultaneously.
 Do not install a new schedule yet. See CATALOG_SETUP.md.
 
-For PS1 install requirements-db.txt in the selector environment and check sdss6db access as described in CATALOG_SETUP.md.
+Install requirements-db.txt in the selector environment and run `python check_catalogs.py`. Configure private libpq credentials for batch jobs. See CATALOG_SETUP.md.
 
 ## 2. Submit one real test (not demo)
 ```bash
-sbatch slurm_live.sbatch --allow-missing-catalogs
+sbatch slurm_live.sbatch
 squeue -M notchpeak -u u6080952
 ```
 Use returned JOBID in `sacct -M notchpeak -j JOBID` or
 `tail -f slurm-trig_tde_sara_suite-JOBID.out`. Missing catalogs are flagged;
-this draft test may exit 3 but still returns real targets. After DESI, SDSS and Gaia database files are configured, omit the override.
+this draft test may exit 3 but still returns real targets. 
 Milliquas and WISE can be added later; no WISE penalty is applied without WISE. If the old job is currently running, wait.
 
 ## 3. Find and download results

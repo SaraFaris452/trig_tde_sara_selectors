@@ -1,33 +1,30 @@
-# Catalogs: test first, no large transfers required for database catalogs
+# Utah database checks
 
-The TRIGGER wiki lists:
-- `trigger.agngal_desi_v1_0`
-- `catalogdb.sdss_dr20_qso_prop_v6_2_1`
-- `catalogdb.gaia_dr3_source`
-- `trigger.ps1_stack_object` and `trigger.ps1_psc`
+Run `python check_catalogs.py` from the checkout using the selector environment
+with requirements-db.txt installed. The script asks for the read-only password
+if needed and tests two sky positions. Empty matches are valid. A login-node
+check does not establish Slurm compute-node access. For batch use, configure
+private libpq credentials outside Git. Keep passwords out of config.yaml.
 
-These are already loaded. **Verify schema and spatial indexes before assuming
-column names or using an AGN veto.** From Utah:
-```bash
-psql -U sdss_user -h operations.sdss.org -d sdss6db -f inspect_sdss6db.sql > sdss6db_schema.txt
-```
-Use the read-only account; type the wiki password when prompted. Send the schema
-output to finalize the three indexed positional SQL queries. Do not share passwords.
-If the database is reachable from login but not compute nodes, use compact
-private indexes instead. Do not upload any large catalog to GitHub.
+The suite uses these read-only queries once per shared candidate pool.
 
-## Database option (after verification)
-The optional adapter uses libpq environment or a private ~/.pgpass file,
-a read-only transaction and a timeout; install requirements-db.txt in the
-environment only when you choose this route. Configure `context.desi_agn_db_sql`
-, `context.sdss_agn_db_sql` and `context.gaia_db_sql` to verified SQL files. A query must bind one
-`%s` JSON array of ra, dec, radius_deg and return nearby rows; the DESI query
-must alias the eight exact native names in desi_agn.INDEX_COLUMNS. The SDSS
-query must return normalized agn_catalogs.COLUMNS, with spectroscopic quality
-and classification verified. Gaia must return gaia_context.COLUMNS, optionally
-RUWE for reviewing astrometric reliability, with only nearby matches. **SQL mappings not supplied until actual column
-and index descriptions are known.** Do not run guessed broad table scans.
-For local fallback, set SQL paths null and provide the corresponding files.
+| Catalog | Input | Policy |
+|---|---|---|
+| DESI | triggerdb.agngal_desi_v1_0 | 1 arcsec, existing quality and AGN-mask rules |
+| SDSS | catalogdb.sdss_dr20_qso_prop_v6_2_1 | 1 arcsec, provisional QSO veto described below |
+| Gaia | catalogdb.gaia_dr3_source | 1 arcsec, review only |
+| PS1 | triggerdb.ps1_stack_object and triggerdb.ps1_psc | 2 arcsec, review only |
+
+The QSO table lacks an explicit confirmation field. The provisional SDSS rule
+uses QSO table membership plus has_vi=1 and a positive finite z_vi as a proxy
+for a visually inspected QSO. Other matches are flagged. Verify this assumption
+with the catalog owner before using the veto for production. This table does
+not cover all AGNs. The PS1 query filters primaryDetection=1 and joins by objID.
+
+For local fallback or offline replay, set the three *_db_sql entries to null
+and supply local extracts. For a partial offline replay, also set
+desi_agn_required to false and pass --allow-missing-catalogs. The optional
+Milliquas and WISE inputs remain deferred for draft tests.
 
 ## Local inputs (optional fallback)
 Milliquas and WISE can remain unconfigured for draft testing; set their paths

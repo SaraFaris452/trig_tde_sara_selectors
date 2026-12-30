@@ -1,12 +1,11 @@
 # Four-profile suite: identical hard cuts, different ranking.
-# Set selector.repo to the real GitHub URL once uploaded.
 # Dec >= -25 is provisional, not the confirmed SDSS footprint.
 selector:
   name: trig_tde_sara_shared
   owner: Sara Faris
   chpc_username: u6080952
-  repo: ''
-  tag: 0.6.1
+  repo: https://github.com/SaraFaris452/trig_tde_sara_selectors
+  tag: 0.6.2
   mode: singular
 discovery:
   lookback_days: 20.0
@@ -98,11 +97,11 @@ context:
   ea_file: null
   ea_radius_arcsec: 2.0
   agn_file: null
-  # Database queries can replace the local files after sdss6db column/index verification.
-  desi_agn_db_sql: null
-  sdss_agn_db_sql: null
+  # Read-only Utah database queries shared by all four profiles.
+  desi_agn_db_sql: sql/desi.sql
+  sdss_agn_db_sql: sql/sdss.sql
   db_query_timeout_seconds: 60.0
-  gaia_db_sql: null
+  gaia_db_sql: sql/gaia.sql
   gaia_file: null
   gaia_radius_arcsec: 1.0
   gaia_sigma: 5.0
@@ -111,7 +110,7 @@ context:
   ps1_file: null
   ps1_radius_arcsec: 2.0
   ps1_pointlike_threshold: 0.90
-  desi_agn_file: ~/TDE_private/desi_dr1_agn_index.csv
+  desi_agn_file: null
   desi_agn_required: true
   desi_agn_radius_arcsec: 1.0
   desi_agn_include_qso: true
@@ -131,7 +130,7 @@ context:
   ep_max_dt_days: 30.0
   known_tde_file: null
   known_tde_radius_arcsec: 1.0
-  sdss_agn_file: ~/TDE_private/sdss_agn_index.csv
+  sdss_agn_file: null
   milliquas_agn_file: null
   wise_agn_file: null
 tns:

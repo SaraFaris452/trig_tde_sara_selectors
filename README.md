@@ -1,4 +1,4 @@
-# SDSS-VI TDE selector suite v0.6.1
+# SDSS-VI TDE selector suite v0.6.2
 
 One Lasair/ALeRCE/TNS discovery and light-curve run; one shared ATLAS top-10
 enrichment; four separate singular TRIGGER snapshots, each with up to 50 targets.
@@ -36,20 +36,17 @@ See [PS1 setup](CATALOG_SETUP.md#ps1-stack-and-psc) before a live run.
 
 ## Setup and real test
 See [UTAH_SETUP.md](UTAH_SETUP.md) and [CATALOG_SETUP.md](CATALOG_SETUP.md).
-No credentials or catalogs are included. Set `selector.repo` to your new
-GitHub location. DESI and SDSS may use existing sdss6db tables once the
-schema and query mapping are verified. Gaia likewise uses sdss6db. Local index
-matching is also supported. Milliquas and WISE are deferred: until WISE is
-configured, the WISE selector has the same ranking as physical.
+The live configuration uses sdss6db for DESI, SDSS, Gaia and both PS1 tables.
+Run `python check_catalogs.py` first. See CATALOG_SETUP.md for the provisional
+SDSS QSO rule and private database authentication. Milliquas and WISE can be
+added later. Without WISE the WISE and physical rankings coincide.
 
 From the cloned repository on Utah:
 ```bash
-sbatch slurm_live.sbatch --allow-missing-catalogs
+sbatch slurm_live.sbatch
 squeue -M notchpeak -u u6080952
 ```
-A real live run; missing catalogs explicitly recorded and never published.
-A full test omits `--allow-missing-catalogs` after the three initial database catalog sources are
-configured. Test output: `~/TDE_selector_tests/outputs/<selector>/<run-id>/`.
+This submits a single live draft test. Test output: `~/TDE_selector_tests/outputs/<selector>/<run-id>/`.
 Each has target CSV, ranked list, full audit, selection reasons and draft YAML.
 
 ## Publication readiness

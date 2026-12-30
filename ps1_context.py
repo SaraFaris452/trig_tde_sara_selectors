@@ -19,7 +19,7 @@ def spatial_query(columns):
         if optional and not found:
             return None
         if len(found)!=1 or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*",found[0]):
-            raise ValueError(f"Check trigger.{table} column mapping for {name} in inspect_sdss6db.sql")
+            raise ValueError(f"Check triggerdb.{table} column mapping for {name} in inspect_sdss6db.sql")
         alias = "s" if table==STACK else "p"
         return f'{alias}."{found[0]}"'
     ra,dec,oid = [field(STACK,n) for n in ("rastack","decstack","objid")]
@@ -32,9 +32,9 @@ def spatial_query(columns):
         AS t(ra double precision, dec double precision, radius_deg double precision)
     )
     SELECT DISTINCT {oid}::text AS objid, {ra} AS ra, {dec} AS dec, {score} AS ps_score
-    FROM targets t JOIN trigger.ps1_stack_object s
+    FROM targets t JOIN triggerdb.ps1_stack_object s
       ON q3c_join(t.ra,t.dec,{ra},{dec},t.radius_deg)
-    LEFT JOIN trigger.ps1_psc p ON {pid}={oid}
+    LEFT JOIN triggerdb.ps1_psc p ON {pid}={oid}
     {where}
     LIMIT 1000001
     """

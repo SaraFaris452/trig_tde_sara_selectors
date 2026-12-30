@@ -24,7 +24,7 @@ def test_nearest_missing_and_duplicates():
 def test_mapping():
     fields={ps.STACK:["objID","ra_stack","decStack","primaryDetection"],ps.PSC:["objid","ps_score"]}
     q=ps.spatial_query(fields)
-    assert 'LEFT JOIN trigger.ps1_psc' in q and 'p."objid"=s."objID"' in q
+    assert 'LEFT JOIN triggerdb.ps1_psc' in q and 'p."objid"=s."objID"' in q
     assert 's."primaryDetection"' in q and q.count("%s")==1 and 'q3c_join' in q
     fields[ps.STACK].pop()
     assert "primaryDetection" not in ps.spatial_query(fields)
@@ -35,6 +35,7 @@ def test_mapping():
 def test_live_shared_and_offline(tmp_path,monkeypatch):
     cfg=config()
     cfg["context"]["sdss_agn_file"]=None
+    cfg["context"].update(sdss_agn_db_sql=None,gaia_db_sql=None)
     c,phot,_,_=s.demo_data(cfg,ASOF)
     c=c.head(3)
     phot=phot[phot.object_key.isin(c.object_key)]
@@ -62,6 +63,7 @@ def test_live_shared_and_offline(tmp_path,monkeypatch):
 def test_failure_distinct(tmp_path,monkeypatch):
     cfg=config()
     cfg["context"]["sdss_agn_file"]=None
+    cfg["context"].update(sdss_agn_db_sql=None,gaia_db_sql=None)
     rt=s.Runtime(cfg,tmp_path)
     def broken(*a,**kw):
         raise ValueError("PS1 unavailable")
@@ -72,6 +74,7 @@ def test_failure_distinct(tmp_path,monkeypatch):
 def test_local_primary_and_conflict(tmp_path):
     cfg=config()
     cfg["context"]["sdss_agn_file"]=None
+    cfg["context"].update(sdss_agn_db_sql=None,gaia_db_sql=None)
     p=tmp_path/"joined.csv"
     p.write_text("objid,ra,dec,ps_score,primaryDetection\n001,0,0,1,0\n002,0.0001,0,0.7,1\n002,0.0001,0,0.95,1\n")
     cfg["context"]["ps1_file"]=str(p)
@@ -88,7 +91,7 @@ def test_db_binding(monkeypatch):
         def execute(self,q,params=None):
             if params:
                 assert json.loads(params[0])[0]["radius_deg"]==pytest.approx(2/3600)
-                assert 'LEFT JOIN trigger.ps1_psc' in q
+                assert 'LEFT JOIN triggerdb.ps1_psc' in q
                 from types import SimpleNamespace
                 self.description=[SimpleNamespace(name=k) for k in ("objid","ra","dec","ps_score")]
         def fetchall(self):
