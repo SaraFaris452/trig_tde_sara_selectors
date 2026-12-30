@@ -26,7 +26,7 @@ def check_dependencies():
         import matplotlib
         import plotly
     except ImportError as exc:
-        raise ValueError("Install plotting packages first: uv pip install --python .venv/bin/python -r requirements-review.txt") from exc
+        raise ValueError("Install plotting packages first: uv pip install --python .venv/bin/python -r tools/requirements-review.txt") from exc
     return matplotlib, plotly
 
 

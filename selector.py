@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Basic SDSS TRIGGER TDE selector: a single run, one runtime Python file.
+"""SDSS-VI TDE selectors with shared data retrieval and four ranking profiles.
 
 Survey parsers and the bounded Lasair/ATLAS clients adapt Sara Faris's supplied
 nuclear_tde_pipeline_v5 (December 2026). Missing measurements stay provisional.
@@ -49,7 +49,7 @@ import selector_suite
 import shutil
 from copy import deepcopy
 iers.conf.auto_download = False
-VERSION = "0.6.3"
+VERSION = "0.6.4"
 LOG = logging.getLogger("trig_tde_sara")
 ENDPOINTS = {"LSST": "https://api.lasair.lsst.ac.uk/api", "ZTF": "https://lasair-ztf.lsst.ac.uk/api"}
 DEFAULTS = {
@@ -3641,7 +3641,7 @@ def main(argv=None):
     folder = None
     try:
         if args.review or args.open_review:
-            from review_candidates import check_dependencies, create_review
+            from tools.review_candidates import check_dependencies, create_review
             check_dependencies()
         config = read_config(args.config)
         # Require the configured DESI evidence before live/replay work starts.
@@ -3868,7 +3868,7 @@ def main(argv=None):
             except Exception as exc:
                 # Selection was already saved. Optional rendering cannot erase
                 # the target export or falsely label the science run empty.
-                LOG.error("Targets saved, but light-curve review failed (%s). Run review_candidates.py separately.", type(exc).__name__)
+                LOG.error("Targets saved, but light-curve review failed (%s). Run tools/review_candidates.py separately.", type(exc).__name__)
                 return 4
         if args.publish and not result["collector_marker_written"]:
             LOG.error("Collector publication requested but checks are incomplete; draft files were saved")

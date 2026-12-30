@@ -98,6 +98,6 @@ def test_utah_download_helper_accepts_old_and_compact_run_names(tmp_path, run_na
            'TDE_PYTHON': str(fake_python), 'TDE_LOCAL_ROOT': str(local),
            'TDE_UTAH_ROOT': '/example/root', 'TDE_TEST_SOURCE': '/example/root/' + run_name,
            'TDE_TEST_PY_LOG': str(tmp_path / 'python.log'), 'TDE_TEST_SCP_LOG': str(tmp_path / 'scp.log')}
-    subprocess.run(['bash', str(ROOT / 'review_utah.sh')], env=env, capture_output=True, text=True, check=True)
+    subprocess.run(['bash', str(ROOT / 'tools/review_utah.sh')], env=env, capture_output=True, text=True, check=True)
     assert '/example/root/' + run_name in (tmp_path / 'scp.log').read_text()
     assert str(local / 'utah' / run_name) in (tmp_path / 'python.log').read_text()

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Run the same selector on macOS/Linux, with local output and an offline review.
 set -euo pipefail
-repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_dir"
 tde_python="${TDE_PYTHON:-${repo_dir}/.venv/bin/python}"
 tde_local_root="${TDE_LOCAL_ROOT:-${HOME}/TDE_selector_runs}"
 tde_env="${TDE_ENV_FILE:-${HOME}/TDE_private/credentials.env}"
 tde_config="${TDE_CONFIG:-${tde_local_root}/config_local.yaml}"
 if [[ ! -x "$tde_python" ]]; then
-  echo 'Create the local environment first; see MAC_SETUP.md.' >&2
+  echo 'Create the local environment first; see README.md.' >&2
   exit 1
 fi
 if [[ ! -f "$tde_config" ]]; then
@@ -24,7 +24,7 @@ if [[ "${1:-}" == "--replay-latest" ]]; then
     exit 1
   fi
   tde_replay_run="$("$tde_python" - "$2" <<'PY'
-from review_candidates import latest_run
+from tools.review_candidates import latest_run
 import sys
 print(latest_run(sys.argv[1]))
 PY

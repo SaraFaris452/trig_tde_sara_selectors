@@ -120,7 +120,7 @@ def build_index(fits_path, output, *, chunk_size=CHUNK_SIZE):
 def checked_index(path, allow_empty=False):
     path = Path(path).expanduser()
     if not path.is_file():
-        raise FileNotFoundError(f"DESI AGN index not found: {path}. Build/copy it before running; see DESI_SETUP.md.")
+        raise FileNotFoundError(f"DESI AGN index not found: {path}. Build/copy it before running; see README.md.")
     try:
         header = pd.read_csv(path, nrows=1)
     except pd.errors.EmptyDataError as exc:

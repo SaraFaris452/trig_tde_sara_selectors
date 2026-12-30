@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Test by default. --publish-run is reserved for the approved daily scheduler.
 set -euo pipefail
-repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 export DUE_ROOT="${DUE_ROOT:-/uufs/chpc.utah.edu/common/home/sdss10/sdss6work/due}"
+export PYTHONPATH="$repo_dir/.deps${PYTHONPATH:+:$PYTHONPATH}"
 old_repo="$DUE_ROOT/selectors/u6080952/trig_tde_sara"
 python_bin="${TDE_PYTHON:-$old_repo/.venv/bin/python}"
 cache="${TDE_CACHE_DIR:-$old_repo/cache}"

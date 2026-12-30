@@ -10,7 +10,7 @@ import pytest
 import requests
 import yaml
 
-import review_candidates as r
+from tools import review_candidates as r
 
 ASOF = 61384.75
 ROOT = Path(__file__).resolve().parents[1]
