@@ -1,19 +1,26 @@
-# SDSS-VI TDE selectors · v0.6.6
+# SDSS-VI TDE selectors · v0.6.8
 
 One run retrieves recent transients and checks the catalogs once. All five
 profiles share the ATLAS top 10 and each returns up to 50 targets.
 
 | Profile | Ranking |
 |---|---|
-| [C1 physical](profiles/physical/README.md) | Blue color and current rise, with a long-rise bonus |
-| [C2 WISE](profiles/wise/README.md) | C1 minus 0.10 for a WISE R90 AGN match |
-| [C3 ATAT](profiles/atat/README.md) | C1 plus 0.10 × ATAT P(TDE) |
-| [C4 BHRF](profiles/bhrf/README.md) | C1 plus 0.10 × BHRF P(TDE) |
-| [C5 rise](profiles/rise/README.md) | C1 plus a bonus for significant brightening in one filter |
+| [C1 physical](profiles/physical/config.yaml) | Blue color and current rise, with a long-rise bonus |
+| [C2 WISE](profiles/wise/config.yaml) | C1 minus 0.10 for a WISE R90 AGN match |
+| [C3 ATAT](profiles/atat/config.yaml) | C1 plus 0.10 × ATAT P(TDE) |
+| [C4 BHRF](profiles/bhrf/config.yaml) | C1 plus 0.10 × BHRF P(TDE) |
+| [C5 rise](profiles/rise/config.yaml) | C1 plus a bonus for significant brightening in one filter |
 
 Milliquas and WISE are pending. C2 matches C1 until WISE is connected.
 The SDSS QSO veto provisionally requires has_vi=1 and positive finite z_vi.
 Confirm this interpretation and the provisional Dec ≥ −25° cut before deployment.
+
+## Configuration
+
+`config.yaml` controls shared cuts, catalog checks, score adjustments and the preliminary ranking for ATLAS.
+Each `profiles/<name>/config.yaml` controls that selector’s final ranking.
+Color and rise weights must sum to 1. The rise profile uses mag/day, positive for brightening.
+Each output includes the settings in `config_used.yaml`.
 
 ## Utah setup
 
@@ -23,10 +30,16 @@ First checkout only, from your Utah home directory
 git clone https://github.com/SaraFaris452/trig_tde_sara_selectors.git ~/TDE_selector_suite
 ```
 
-From the checkout on Utah
+For an existing checkout, check for local changes first.
 
 ```bash
 cd ~/TDE_selector_suite
+git status
+```
+
+On a clean main branch, update and check the environment.
+
+```bash
 git pull --ff-only
 export DUE_ROOT="${DUE_ROOT:-/uufs/chpc.utah.edu/common/home/sdss10/sdss6work/due}"
 source "$DUE_ROOT/selectors/u6080952/trig_tde_sara/.venv/bin/activate"
@@ -44,10 +57,18 @@ in ~/TDE_private/credentials.env. Never commit passwords or catalog extracts.
 ## Run once
 
 Check for an active daily job first. Both versions share the production cache.
-Wait for a running selector to finish before submitting.
 
 ```bash
 squeue -M notchpeak -u u6080952
+```
+
+Once any running selector finishes, submit one test from ~/TDE_selector_suite.
+
+```bash
+unset TDE_CONFIG
+if [ -r "$HOME/TDE_private/.pgpass_test" ]; then
+  export PGPASSFILE="$HOME/TDE_private/.pgpass_test"
+fi
 sbatch slurm/slurm_live.sbatch
 ```
 
@@ -60,8 +81,11 @@ ls -dt ~/TDE_selector_tests/outputs/trig_tde_sara_physical/20*T* | head -1
 
 All profiles use that timestamp under ~/TDE_selector_tests/outputs/.
 Read ranked_candidates.csv, selection_reasons.csv, candidate_audit.csv and
-validation.json. Test metadata ends in _draft.yaml. The _targets.csv file
+validation.json. Test metadata ends in `_draft.yaml`. The `_targets.csv` file
 retains the SDSS-VI format. A draft may have incomplete input coverage.
+Use `current_phase` for the nightly ranking, `rank_colour_value` and
+`rank_colour_error` for the selected color, and `n10` for the recent
+detection count. The separate `trend` column describes the shorter fit.
 
 ## Download one run on your Mac
 
@@ -88,11 +112,19 @@ TNS-reported active objects, 20-day window, Sherlock NT or SN, offset <1″,
 two significant detections on separate MJD nights and latest magnitude ≤21.
 Exclude known TNS TDEs, SNe, AGNs and stars, spectroscopic AGN matches,
 strongly red sources and excessively rapid rises. Prefer blue, rising objects.
-Recent discoveries with 2–4 detections, brightness near maximum and
-constraining upper limits can raise priority. Older measurements, repeated
-prior variability and a single high AGN probability lower priority.
-Peaking and fading objects remain eligible. Colors use g−r, r−i, i−z and a
-ranking-only c−o fallback. Gaia astrometry and PS1 morphology flag cases
+Colors use inverse-variance weighted fluxes from the same UTC MJD day and
+survey. Lower g−r, r−i, i−z or c−o raises priority. Older or uncertain
+measurements carry less weight. Missing color is neutral. The c−o pair
+affects ranking only. The first pass prioritizes TNS requests. Color cuts
+follow enrichment and are recomputed when ATLAS data arrive. Fits use
+only difference or host-subtracted flux.
+
+Fit the latest 2–4 nights per band within 12 days. Favor rising sources
+and new discoveries within 20 days. New sources with color and 2–4
+detections over multiple nights in 10 days can earn an extra bonus.
+Fading, reddening, repeated activity and a single high AGN probability
+lower priority. Peak and decline remain eligible.
+Gaia astrometry and PS1 morphology flag cases
 for review across the combined shortlists. ML alone rejects only with fresh complete ATAT and BHRF agreement
 on the same counterpart for stellar probability >0.6 or AGN probability >0.7.
 

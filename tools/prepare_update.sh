@@ -2,10 +2,10 @@
 # Stage release files on a new branch for review.
 set -euo pipefail
 src="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-dest="$HOME/TDE_github_update_v066"
+dest="$HOME/TDE_github_update_v068"
 git clone https://github.com/SaraFaris452/trig_tde_sara_selectors.git "$dest"
 cd "$dest"
-git checkout -b selectors-v066
+git checkout -b selectors-v068
 while IFS= read -r name; do
   mkdir -p "$(dirname "$name")"
   cp "$src/$name" "$name"
@@ -21,10 +21,15 @@ db_catalogs.py
 desi_agn.py
 gaia_context.py
 profiles/atat/README.md
+profiles/atat/config.yaml
 profiles/bhrf/README.md
+profiles/bhrf/config.yaml
 profiles/physical/README.md
+profiles/physical/config.yaml
 profiles/rise/README.md
+profiles/rise/config.yaml
 profiles/wise/README.md
+profiles/wise/config.yaml
 ps1_context.py
 requirements-db.txt
 requirements.txt
@@ -49,6 +54,7 @@ tests/test_metadata_format.py
 tests/test_ps1.py
 tests/test_review_candidates.py
 tests/test_rise.py
+tests/test_profiles.py
 tests/test_selector.py
 tests/test_shortlist_context.py
 tests/test_suite.py

@@ -1230,9 +1230,10 @@ def test_live_ml_precedes_tns_and_tns_reserves_output_time(config,tmp_path,monke
             return dict(diaObjectId='1234567',diaSourcesList=[dict(band='g',midpointMjdTai=ASOF-age,
                         psfFlux=100000.,psfFluxErr=1000.,diaSourceId=i) for i,age in enumerate((2.,.2))]),True
     monkeypatch.setattr(s,'BoundedLasair',Broker)
-    def classify(candidates,phot,histories,runtime,asof):
+    def classify(candidates,phot,histories,runtime,asof,*,preliminary=False):
+        assert preliminary
         calls.append('ML')
-        return candidates,*s.evaluate(candidates,phot,config,asof,histories),None,None
+        return candidates,*s.evaluate(candidates,phot,config,asof,histories,preliminary=preliminary),None,None
     def tns(*a,**k):
         calls.append('TNS')
         return dict(objname='2026one',radeg=10.,decdeg=0.,photometry=[],object_type='',name_prefix='AT')

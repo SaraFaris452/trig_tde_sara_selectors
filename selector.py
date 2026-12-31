@@ -49,7 +49,7 @@ import selector_suite
 import shutil
 from copy import deepcopy
 iers.conf.auto_download = False
-VERSION = "0.6.6"
+VERSION = "0.6.8"
 LOG = logging.getLogger("trig_tde_sara")
 ENDPOINTS = {"LSST": "https://api.lasair.lsst.ac.uk/api", "ZTF": "https://lasair-ztf.lsst.ac.uk/api"}
 DEFAULTS = {
@@ -90,7 +90,10 @@ DEFAULTS = {
                 "gaia_file": None, "gaia_db_sql": None, "gaia_radius_arcsec": 1., "gaia_sigma": 5.,
                 "ps1_enabled": False, "ps1_file": None, "ps1_radius_arcsec": 2.,
                 "ps1_pointlike_threshold": .9},
-    "suite": {"enabled": False, "tde_bonus": .10, "wise_penalty": .10, "footprint_confirmed": False},
+    "suite": {"enabled": False, "early_bonus": .06, "rising_bonus": .06, "new_bonus": .05,
+              "reddening_penalty": .12, "fading_penalty": .15, "possible_fade_penalty": .07,
+              "limit_bonus": .03, "agn_penalty": .50, "variability_penalty": .50,
+              "footprint_confirmed": False},
     "tns": {"photometry": True, "trusted_difference_instruments": [], "band_map": {},
             "cache_hours": 24., "min_request_interval_seconds": 3., "max_new_objects": 30, "max_seconds": 90.,
             "snapshot_max_seconds": 90.},
@@ -126,6 +129,7 @@ def read_config(path=None):
     supplied = yaml.safe_load(Path(path).read_text()) if path else {}
     if supplied is None:
         supplied = {}
+    saved = supplied.pop("profiles", None) if isinstance(supplied,dict) else None
     if not isinstance(supplied, dict) or set(supplied) - set(config):
         raise ValueError("Unknown configuration section")
     for section, values in supplied.items():
@@ -241,8 +245,9 @@ def read_config(path=None):
     if not isinstance(o["dark_only"], bool):
         raise ValueError("dark_only must be boolean")
     if config["suite"]["enabled"]:
-        for key in ("tde_bonus", "wise_penalty"):
-            if not isinstance(config["suite"][key], (int, float)) or not 0 <= config["suite"][key] <= 1:
+        config["profiles"] = selector_suite.load_profiles(Path(__file__).resolve().parent/"profiles", saved)
+        for key in ("early_bonus","rising_bonus","new_bonus","reddening_penalty","fading_penalty","possible_fade_penalty","limit_bonus","agn_penalty","variability_penalty"):
+            if type(config["suite"][key]) not in (int,float) or not 0 <= config["suite"][key] <= 1:
                 raise ValueError("Invalid suite ranking adjustment")
         for prefix in ("sdss_agn", "milliquas_agn", "wise_agn"):
             if not 0 < ctx[prefix + "_radius_arcsec"] <= 10:
@@ -254,7 +259,7 @@ def read_config(path=None):
         if r["top_n"] > 50:
             raise ValueError("Maximum 50 targets per suite selector")
         if r["tde_bonus"] != 0:
-            raise ValueError("Suite requires ranking.tde_bonus: 0; use suite.tde_bonus")
+            raise ValueError("Suite requires ranking.tde_bonus: 0; set tde_bonus in the ATAT and BHRF profiles")
     return config
 
 
@@ -1221,7 +1226,7 @@ def check_all_candidate_ml(candidates, runtime, as_of):
     return result
 
 
-def screen_shortlist_ml(candidates, photometry, histories, runtime, as_of):
+def screen_shortlist_ml(candidates, photometry, histories, runtime, as_of, *, preliminary=False):
     """Attempt ML for every final candidate and requested ATLAS target.
 
     After a contaminant is removed, examine its replacement. Unavailable ML
@@ -1236,7 +1241,8 @@ def screen_shortlist_ml(candidates, photometry, histories, runtime, as_of):
             attempted.add(row["object_key"])
     calls = 0
     feature_cache = {}
-    review, top, bins, colours = evaluate(candidates, photometry, config, as_of, histories, _feature_cache=feature_cache)
+    review, top, bins, colours = evaluate(candidates, photometry, config, as_of, histories,
+                                         _feature_cache=feature_cache, preliminary=preliminary)
     # Photometric fitting must not consume the entire ML request allowance
     # before even one classifier lookup can begin.
     deadline = min(time.monotonic() + config["ml"]["shortlist_max_seconds"], runtime.enrichment_deadline())
@@ -1273,7 +1279,8 @@ def screen_shortlist_ml(candidates, photometry, histories, runtime, as_of):
         calls += len(pending)
         probability_rows.append(probabilities)
         status_rows.append(statuses)
-        review, top, bins, colours = evaluate(candidates, photometry, config, as_of, histories, _feature_cache=feature_cache)
+        review, top, bins, colours = evaluate(candidates, photometry, config, as_of, histories,
+                                             _feature_cache=feature_cache, preliminary=preliminary)
     return (candidates, review, top, bins, colours,
             pd.concat(probability_rows, ignore_index=True) if probability_rows else None,
             pd.concat(status_rows, ignore_index=True) if status_rows else None)
@@ -1326,38 +1333,31 @@ def ranked_provisional(review):
 
 
 def colour_evidence(colours, config, as_of):
-    """A colour consistent with blue is not necessarily measured blue.
-
-    Positive blue evidence uses the measured value. Prefer a reliable g-r;
-    use r-i or i-z if it is missing/too uncertain. Slightly red measurements
-    stay as lower-priority candidates; a strongly red primary colour vetoes.
-    The ranking blue_preference is separate from the red-veto significance
-    test, so adjusting priority never changes scientific pool membership.
-    """
+    """Select a colour without looking at its sign. Keep the red veto separate."""
     cuts = config["cuts"]
     recent = [x for x in colours if as_of - x["mjd"] <= cuts["max_current_mag_age_days"]]
     evidence = recent or colours
     reliable = [x for x in evidence if x["error"] <= cuts["max_colour_error"]]
-    # Prefer reliable g-r. Use redder pairs when g-r is unavailable or too
-    # uncertain; do not cherry-pick whichever pair happens to look bluest.
     best = None
-    for pair in ("g-r", "u-g", "r-i", "i-z", "c-o", "z-y"):
-        available = [x for x in reliable if x["pair"] == pair]
-        if available:
-            best = min(available, key=lambda x: (x["error"], -x["mjd"]))
-            break
-    if best is None and evidence:
-        best = min(evidence, key=lambda x: (x["error"], -x["mjd"]))
-    # Ranking preferences are independent of the inclusive red-veto rules.
-    # Tightening a blue preference must never reject an additional candidate.
+    if config["suite"]["enabled"] and colours:
+        # Allow a newer colour to take priority over a stale preferred pair.
+        order = ["g-r","r-i","i-z","c-o","u-g","z-y"]
+        best = min(colours, key=lambda x:(as_of-x["mjd"]+2*order.index(x["pair"]),-x["mjd"],x["error"]))
+    elif evidence:
+        order = ["g-r","u-g","r-i","i-z","c-o","z-y"]
+        best = min(reliable or evidence, key=lambda x: (
+            order.index(x["pair"]) if reliable else 0, x["error"], -x["mjd"]))
     priority_limit = config["ranking"]["blue_preference"][best["pair"]] if best else np.nan
     blue = bool(best and best["error"] <= cuts["max_colour_error"] and best["colour"] <= priority_limit)
+    if config["suite"]["enabled"]:
+        # A weak negative value may earn a small score without a blue label.
+        blue = bool(blue and best["colour"] + best["error"] < priority_limit)
     reject = bool(best and best["pair"] not in cuts["ranking_only_colour_pairs"] and best in recent and best["colour"] > cuts["red_limits"][best["pair"]]
                   and best["colour"] - cuts["colour_sigma"] * best["error"] > best["limit"])
     margin = float(priority_limit - best["colour"]) if best else np.nan
-    state = ("red" if reject else "measured_blue" if blue and recent else
+    state = ("red" if reject else "measured_blue" if blue and best in recent else
              "measured_blue_older" if blue else "uncertain" if evidence else "missing")
-    return {"colour_state": state, "colour_rejected": reject, "measured_blue": bool(blue),
+    return {"reddening_z": best.get("reddening_z",0.) if best else 0., "colour_state": state, "colour_rejected": reject, "measured_blue": bool(blue),
             "colour_margin": margin, "rank_colour_pair": best["pair"] if best else "",
             "rank_colour_survey": best["survey"] if best else "",
             "rank_colour_value": best["colour"] if best else np.nan,
@@ -1456,7 +1456,7 @@ def observing_top(review, config):
     return result
 
 
-def evaluate(candidates, photometry, config, as_of, history_status=None, _feature_cache=None):
+def evaluate(candidates, photometry, config, as_of, history_status=None, _feature_cache=None, *, preliminary=False):
     """Inclusive scientific shortlist, followed by a separate brightness gate.
 
     The internal cache is scoped to one ML screening call, whose photometry
@@ -1493,8 +1493,12 @@ def evaluate(candidates, photometry, config, as_of, history_status=None, _featur
         local = bin_groups.get(str(key), empty_bins)
         raw = raw_groups.get(str(key), empty_raw)
         if key not in cache["features"]:
+            if config["suite"]["enabled"]:
+                pairs, nightly = selector_suite.nightly_features(raw,config,as_of)
+            else:
+                pairs, nightly = measure_colours(local,config,as_of), {}
             cache["features"][key] = dict(trend=joint_trend(local, config, as_of),
-                duration=long_rise_evidence(duration_groups.get(str(key), empty_bins), config, as_of), colours=measure_colours(local, config, as_of),
+                duration=long_rise_evidence(duration_groups.get(str(key), empty_bins), config, as_of), colours=pairs, nightly=nightly,
                 brightness=latest_brightness(raw, target, config, as_of))
         feature = cache["features"][key]
         trend, duration, colours = dict(feature["trend"]), feature["duration"], feature["colours"]
@@ -1519,7 +1523,7 @@ def evaluate(candidates, photometry, config, as_of, history_status=None, _featur
         nights = int(np.floor(positive.mjd).nunique()) if len(positive) else 0
         detections = int(positive.n_raw.sum()) if len(positive) else 0
         epochs = int(positive[["survey", "band", "fit_series", "night"]].drop_duplicates().shape[0]) if len(positive) else 0
-        phase = current_phase(trend, c)
+        phase = feature["nightly"].get("nightly_phase",current_phase(trend, c))
         if c["enforce_min_detections"] and len(raw):
             valid_raw = raw[raw.mjd.le(as_of) & raw.mjd.ge(as_of - config["discovery"]["pool_days"])
                 & raw.photometry_kind.isin(["difference", "host_subtracted"])
@@ -1534,18 +1538,21 @@ def evaluate(candidates, photometry, config, as_of, history_status=None, _featur
         if c["max_rise_rate"] is not None and trend["rise_rate_max_lower"] > c["max_rise_rate"]:
             reasons.append("rise faster than configured maximum")
         colour = colour_evidence(colours, config, as_of)
-        if colour["colour_rejected"]:
+        # The first pass only sets retrieval order for additional TNS photometry.
+        if colour["colour_rejected"] and not preliminary:
             reasons.append("confidently red primary colour")
         flags = [x for x in trend["fit_flags"].split("; ") if x]
         if not colours:
             flags.append("colour_missing_kept")
-        elif colour["colour_age_days"] > c["max_current_mag_age_days"]:
+        elif colour["rank_colour_age_days"] > c["max_current_mag_age_days"]:
             flags.append("colour_measurements_not_current")
         if colour["colour_state"] == "uncertain":
             flags.append("colour_uncertain_kept_not_called_blue")
         if unassessed:
             flags.append("history_" + history_state + "_kept")
-        if trend["trend"] not in {"rising", "fading"}:
+        if config["suite"]["enabled"] and phase == "insufficient":
+            flags.append("insufficient_nights_for_current_phase")
+        elif not config["suite"]["enabled"] and trend["trend"] not in {"rising", "fading"}:
             flags.append("trend_" + trend["trend"] + "_kept")
         if not np.isfinite(trend["rise_rate"]):
             flags.append("rise_rate_missing_kept")
@@ -1591,6 +1598,11 @@ def evaluate(candidates, photometry, config, as_of, history_status=None, _featur
                           "insufficient": .25}.get(phase, .25)
             if phase not in {"rising_now", "possible_rise"}:
                 duration_bonus = 0.
+        if config["suite"]["enabled"]:
+            colour_score,rise_score = selector_suite.nightly_scores(colour,feature["nightly"],phase)
+            colour["colour_margin"] = colour_score-.5
+            if phase not in ("rising_now","possible_rise"):
+                duration_bonus = 0.
         # E+A/EP belong to separate selectors. Old settings cannot alter merit.
         bonus = tde_bonus + duration_bonus
         combined_score = float(np.clip(r["colour_weight"] * colour_score + r["rise_weight"] * rise_score + bonus, 0, 1))
@@ -1623,13 +1635,18 @@ def evaluate(candidates, photometry, config, as_of, history_status=None, _featur
             if "rise_evidence" not in feature:
                 feature["rise_evidence"] = selector_suite.rise_evidence(raw, config, as_of)
             adjustments = selector_suite.ranking_adjustments(
-                feature["rise_evidence"], target, phase, detections, nights,
+                {**feature["rise_evidence"], **feature["nightly"], "has_colour":bool(colours),
+                 "reddening_z":colour["reddening_z"]}, target, phase, detections, nights,
                 brightness["latest_mag_age_days"], ml, config, as_of, number)
             bonus = duration_bonus + adjustments["shared_adjustment"]
             combined_score = r["colour_weight"]*colour_score + r["rise_weight"]*rise_score + bonus
             for field, value in adjustments.items():
                 if field.endswith(("_bonus","_penalty")) and value:
                     selection_reason += f"; {field}={value:.3f}"
+        phase_known = (phase != "insufficient" if config["suite"]["enabled"]
+                       else trend["trend"] != "insufficient")
+        rise_supported = (phase in {"rising_now", "possible_rise"} if config["suite"]["enabled"]
+                          else trend["trend"] in {"rising", "possible_rise", "mixed"})
         rows.append({**target, **trend, **ml, **brightness, **colour, **duration, **adjustments,
             "current_phase": phase, "selection_reason": selection_reason, "ml_tde_bonus": tde_bonus,
             "selected": not reasons, "reasons": "; ".join(reasons),
@@ -1638,11 +1655,11 @@ def evaluate(candidates, photometry, config, as_of, history_status=None, _featur
             "observing_reasons": "; ".join(observing_reasons), "history_state": history_state,
             "review_flags": "; ".join(sorted(set(flags))),
             "assessment_state": "context_rejected" if context else "ml_rejected" if ml["ml_veto"] else
-                                "not_assessed" if unassessed else "insufficient_data" if trend["trend"] == "insufficient" else "evaluated",
+                                "not_assessed" if unassessed else "evaluated" if phase_known else "insufficient_data",
             "merit": 0., "combined_score": combined_score, "colour_score": float(colour_score),
             "rise_score": float(rise_score), "bonus_score": float(bonus), "ranking_tier": ranking_tier,
             "long_rise_bonus": duration_bonus,
-            "rank_state": "pending_history" if unassessed else "measured_features" if colours and trend["trend"] in {"rising", "possible_rise", "mixed"} else "partial_features",
+            "rank_state": "pending_history" if unassessed else "measured_features" if colours and rise_supported else "partial_features",
             "classification_conflict": classification_conflict,
             "atlas_points": len(atlas_points), "atlas_latest_mjd": float(atlas_points.mjd.max()) if len(atlas_points) else np.nan,
             "n_nights": nights, "n_detections": detections, "n_epoch_bins": epochs,
@@ -3133,9 +3150,9 @@ def live_data(config, root, runtime, as_of):
         # ML must have a turn before optional TNS enrichment can spend the
         # remaining budget. Unknown/deferred ML never blocks target export.
         if config["ml"]["enabled"]:
-            canonical, preliminary, _, _, _, _, _ = screen_shortlist_ml(canonical, native_data, pd.DataFrame(status), runtime, as_of)
+            canonical, preliminary, _, _, _, _, _ = screen_shortlist_ml(canonical, native_data, pd.DataFrame(status), runtime, as_of, preliminary=True)
         else:
-            preliminary, _, _, _ = evaluate(canonical, native_data, config, as_of, pd.DataFrame(status))
+            preliminary, _, _, _ = evaluate(canonical, native_data, config, as_of, pd.DataFrame(status), preliminary=True)
         tns_priority = set(ranked_provisional(preliminary).head(config["tns"]["max_new_objects"]).object_key)
         tns_blocked = False
         tns_deadline = min(time.monotonic() + config["tns"]["max_seconds"], runtime.enrichment_deadline())
@@ -3472,7 +3489,8 @@ def export_run(folder, review, top, bins, photometry, colours, reports, history_
         "desi_agn_sep_arcsec", "desi_agn_targetid", "desi_agn_flags", "desi_agn_spectrum_url",
         "review_flags"]
     if config["suite"]["enabled"]:
-        summary_columns += ["near_high","prior_limit","prior_variability","early_bonus",
+        summary_columns += ["rise_z","fade_z","nightly_series","n10","nights10","repeated_activity",
+            "new_bonus","rising_bonus","reddening_z","reddening_penalty","fading_penalty","near_high","prior_limit","prior_variability","early_bonus",
             "near_high_bonus","limit_bonus","max_ml_agn","agn_penalty","age_penalty",
             "variability_penalty","shared_adjustment","rate_fit_series","rate_fit_nights",
             "rate_fit_detections","rate_fit_age_days","brightening_mag_day","brightening_error",
@@ -3659,7 +3677,7 @@ def replay_inputs(folder, cutoff=None):
     photometry = pd.read_csv(folder / "combined_photometry.csv", dtype=str, keep_default_na=False)
     if "object_key" not in candidates or not set(PHOT_COLUMNS).issubset(photometry):
         raise ValueError("Replay needs the original candidate_audit.csv and combined_photometry.csv")
-    for name in ("ea_match", "ep_match", "agn_match", "desi_agn_match", "identity_ambiguous"):
+    for name in ("ea_match", "ep_match", "agn_match", "desi_agn_match", "sdss_agn_match", "wise_agn_match", "milliquas_agn_match", "identity_ambiguous"):
         if name in candidates:
             candidates[name] = candidates[name].map(truth)
     for name in ("ra", "dec", "sep_arcsec", "last_mjd", "first_mjd", "summary_mag"):

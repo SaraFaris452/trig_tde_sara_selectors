@@ -1,0 +1,9 @@
+colour_weight: 0.55
+rise_weight: 0.45
+rise_rate:
+  min_detections: 4
+  min_nights: 3
+  window_days: 20
+  min_significance: 2.0
+  max_bonus: 0.3
+  full_bonus_mag_per_day: 0.05
