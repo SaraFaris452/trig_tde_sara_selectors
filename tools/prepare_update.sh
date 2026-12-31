@@ -1,17 +1,14 @@
 #!/usr/bin/env bash
-# Run from an extracted release. Prepare a fresh local branch and stop before committing.
+# Stage release files on a new branch for review.
 set -euo pipefail
-source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-dest="$HOME/TDE_github_update_v064"
-if [[ -e "$dest" ]]; then echo "Already exists: $dest. No changes made."; exit 1; fi
+src="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+dest="$HOME/TDE_github_update_v066"
 git clone https://github.com/SaraFaris452/trig_tde_sara_selectors.git "$dest"
 cd "$dest"
-git checkout -b cleanup-v064
-# Only retire known paths from prior suite releases. Previous commits retain them.
-git rm --ignore-unmatch -- CATALOG_SETUP.md DESI_SETUP.md MAC_SETUP.md UPDATE_v0.2.0.md UPDATE_v0.3.0.md UPDATE_v0.4.0.md UPDATE_v0.4.1.md UPDATE_v0.4.2.md UPDATE_v0.4.3.md UPDATE_v0.4.5.md UPDATE_v0.4.6.md UPDATE_v0.4.7.md UPDATE_v0.5.0.md UPDATE_v0.6.0.md UPDATE_v0.6.1.md UPDATE_v0.6.3.md UTAH_SETUP.md VALIDATION.md data/desi_agn.csv data/ea_ml.csv data/ea_spectroscopic.csv data/ep_notices.jsonl data/known_tdes.csv examples/collector_stanza.yaml inspect_sdss6db.sql install_daily_schedule.py requirements-review.txt requirements-test.txt review_candidates.py review_utah.sh run_local.sh run_utah.sh slurm_daily.scrontab slurm_live.sbatch
+git checkout -b selectors-v066
 while IFS= read -r name; do
   mkdir -p "$(dirname "$name")"
-  cp "$source_dir/$name" "$name"
+  cp "$src/$name" "$name"
   git add -- "$name"
 done <<'RELEASE_FILES'
 .env.example
@@ -26,6 +23,7 @@ gaia_context.py
 profiles/atat/README.md
 profiles/bhrf/README.md
 profiles/physical/README.md
+profiles/rise/README.md
 profiles/wise/README.md
 ps1_context.py
 requirements-db.txt
@@ -50,7 +48,9 @@ tests/test_db062.py
 tests/test_metadata_format.py
 tests/test_ps1.py
 tests/test_review_candidates.py
+tests/test_rise.py
 tests/test_selector.py
+tests/test_shortlist_context.py
 tests/test_suite.py
 tests/test_v050.py
 tools/prepare_update.sh
@@ -59,5 +59,5 @@ tools/review_candidates.py
 tools/review_utah.sh
 tools/run_local.sh
 RELEASE_FILES
-git diff --cached --stat
-echo "Review staged files in $dest. Nothing has been pushed."
+git --no-pager diff --cached --stat
+echo "Review staged files in $dest."

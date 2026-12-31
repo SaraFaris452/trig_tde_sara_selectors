@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SDSS-VI TDE selectors with shared data retrieval and four ranking profiles.
+"""SDSS-VI TDE selectors with shared data retrieval and five ranking profiles.
 
 Survey parsers and the bounded Lasair/ATLAS clients adapt Sara Faris's supplied
 nuclear_tde_pipeline_v5 (December 2026). Missing measurements stay provisional.
@@ -49,7 +49,7 @@ import selector_suite
 import shutil
 from copy import deepcopy
 iers.conf.auto_download = False
-VERSION = "0.6.4"
+VERSION = "0.6.6"
 LOG = logging.getLogger("trig_tde_sara")
 ENDPOINTS = {"LSST": "https://api.lasair.lsst.ac.uk/api", "ZTF": "https://lasair-ztf.lsst.ac.uk/api"}
 DEFAULTS = {
@@ -293,6 +293,9 @@ def clean_photometry(data):
     for col in ("mjd", "flux_ujy", "fluxerr_ujy", "quality"):
         d[col] = pd.to_numeric(d[col], errors="coerce")
     d["quality_bad"] = d.quality_bad.map(truth)
+    d["is_limit_only"] = d.is_limit_only.map(truth)
+    for col in ("limmag","upper_limit_sigma"):
+        d[col] = pd.to_numeric(d[col],errors="coerce")
     d = d[np.isfinite(d.mjd)].copy()
     d["_tns"] = d.broker.eq("TNS").astype(int)
     d["_forced"] = (~d.is_alert.map(truth)).astype(int)
@@ -790,7 +793,7 @@ def selected_ml_records(records, config):
     return chosen
 
 
-def add_suite_catalogs(candidates, config, root, runtime=None):
+def add_suite_catalogs(candidates, config, root, runtime=None, *, defer_review=False):
     if not config["suite"]["enabled"]:
         return candidates
     out = candidates
@@ -807,11 +810,27 @@ def add_suite_catalogs(candidates, config, root, runtime=None):
         if runtime:
             runtime.events.append({"stage": prefix, "file": str(path) if path and not sql else None, "source": "sdss6db" if sql else "local",
                "status_counts": {str(k):int(v) for k,v in out[prefix+"_status"].value_counts().items()}})
+    if defer_review:
+        out = out.drop(columns=[k for k in out if k.startswith(("gaia_", "ps1_"))])
+        return out.assign(gaia_status="not_requested", ps1_status="not_requested")
+    return add_review_catalogs(out, config, root, runtime)
+
+
+def add_review_catalogs(out, config, root, runtime):
+    failed = False
     sql=config["context"]["gaia_db_sql"]
     file=config["context"]["gaia_file"]
     if sql and not out.empty:
-        rows=db_catalogs.query_rows(out,resolve_path(sql,root),config["context"]["gaia_radius_arcsec"],
-                                    config["context"]["db_query_timeout_seconds"])
+        try:
+            rows = db_catalogs.query_rows(out, resolve_path(sql, root),
+                                          config["context"]["gaia_radius_arcsec"],
+                                          config["context"]["db_query_timeout_seconds"])
+        except ValueError as exc:
+            if runtime is None:
+                raise
+            runtime.issue("Gaia DR3", str(exc))
+            failed = True
+            rows = pd.DataFrame(columns=gaia_context.COLUMNS)
         if not set(gaia_context.COLUMNS)<=set(rows):
             raise ValueError("Gaia SQL query must return Gaia astrometric columns")
     elif file:
@@ -821,10 +840,56 @@ def add_suite_catalogs(candidates, config, root, runtime=None):
         rows=pd.DataFrame(columns=gaia_context.COLUMNS)
     out=gaia_context.match_rows(out,rows,config["context"]["gaia_radius_arcsec"],config["context"]["gaia_sigma"],
                                configured=bool(sql or file))
+    if failed:
+        out["gaia_status"] = "query_failed"
     if runtime:
         runtime.events.append({"stage":"Gaia DR3","source":"sdss6db" if sql else "local" if file else "not_configured",
                                "status_counts":{str(k):int(v) for k,v in out.gaia_status.value_counts().items()}})
     return ps1_context.add(out,config,root,runtime,resolve_path,db_catalogs.query_rows)
+
+
+def review_catalog_flags(target):
+    flags = []
+    if truth(target.get("ps1_pointlike")):
+        flags.append("PS1_pointlike_review")
+    if number(target.get("ps1_n_matches")) > 1:
+        flags.append("PS1_multiple_neighbours")
+    if target.get("ps1_status")=="query_failed":
+        flags.append("PS1_query_failed")
+    if truth(target.get("gaia_stellar_evidence")):
+        flags.append("Gaia_significant_astrometry_review")
+    if target.get("gaia_status","not_configured")=="not_configured":
+        flags.append("Gaia_catalogue_not_checked")
+    if target.get("gaia_status") == "query_failed":
+        flags.append("Gaia_query_failed")
+    return flags
+
+
+def shortlist_context(review, config, root, runtime):
+    """Enrich final observing targets once, without changing scores or rank."""
+    if review.empty:
+        return review
+    keys = set()
+    for profile in selector_suite.PROFILES:
+        ranked = selector_suite.rerank(review, profile, config, ranked_provisional, truth)
+        keys.update(observing_top(ranked, config).object_key)
+    LOG.info("Gaia DR3 and PS1 review of %d distinct shortlisted objects from %d",
+             len(keys), len(review))
+    if not keys:
+        return review
+    subset = review.loc[review.object_key.isin(keys), ["object_key", "ra", "dec"]].copy()
+    evidence = add_review_catalogs(subset, config, root, runtime).set_index("object_key")
+    out = review.copy()
+    for col in evidence:
+        if col.startswith(("gaia_", "ps1_")):
+            out[col] = out.object_key.map(evidence[col])
+            if col in ("gaia_status", "ps1_status"):
+                out[col] = out[col].fillna("not_requested")
+    for idx, key in subset.object_key.items():
+        existing = str(out.at[idx, "review_flags"]).split("; ")
+        flags = set(existing + review_catalog_flags(evidence.loc[key]))
+        out.at[idx, "review_flags"] = "; ".join(sorted(flags - {""}))
+    return out
 
 
 def ml_assessment(target, config):
@@ -1251,6 +1316,10 @@ def latest_brightness(data, target, config, as_of):
 def ranked_provisional(review):
     if review.empty:
         return review.copy()
+    if "shared_adjustment" in review:
+        return review[review.selected].sort_values(
+            ["combined_score","ranking_tier","colour_margin","rise_score","latest_mjd","object_key"],
+            ascending=[False,True,False,False,False,True],kind="stable",na_position="last")
     return review[review.selected].sort_values(
         ["ranking_tier", "combined_score", "colour_margin", "rise_score", "latest_mjd", "object_key"],
         ascending=[True, False, False, False, False, True], kind="stable", na_position="last")
@@ -1487,16 +1556,7 @@ def evaluate(candidates, photometry, config, as_of, history_status=None, _featur
         if ml["ml_status"] == "available_stale":
             flags.append("last_known_ML_evidence_used_refresh_needed")
         if config["suite"]["enabled"]:
-            if truth(target.get("ps1_pointlike")):
-                flags.append("PS1_pointlike_review")
-            if number(target.get("ps1_n_matches")) > 1:
-                flags.append("PS1_multiple_neighbours")
-            if target.get("ps1_status")=="query_failed":
-                flags.append("PS1_query_failed")
-            if truth(target.get("gaia_stellar_evidence")):
-                flags.append("Gaia_significant_astrometry_review")
-            if target.get("gaia_status","not_configured")=="not_configured":
-                flags.append("Gaia_catalogue_not_checked")
+            flags.extend(review_catalog_flags(target))
             if ml.get("ml_consensus_flags"):
                 flags.append("ML_single_model_or_incomplete_evidence_review")
             for prefix in ("sdss_agn","milliquas_agn","wise_agn"):
@@ -1558,7 +1618,19 @@ def evaluate(candidates, photometry, config, as_of, history_status=None, _featur
                 observing_reasons.append("fewer than configured independent MJD nights")
         selection_reason = explain_selection(target, phase, colour, duration, ml, brightness,
             detections, nights, ranking_tier, reasons, observing_reasons, duration_bonus, tde_bonus)
-        rows.append({**target, **trend, **ml, **brightness, **colour, **duration,
+        adjustments = {}
+        if config["suite"]["enabled"]:
+            if "rise_evidence" not in feature:
+                feature["rise_evidence"] = selector_suite.rise_evidence(raw, config, as_of)
+            adjustments = selector_suite.ranking_adjustments(
+                feature["rise_evidence"], target, phase, detections, nights,
+                brightness["latest_mag_age_days"], ml, config, as_of, number)
+            bonus = duration_bonus + adjustments["shared_adjustment"]
+            combined_score = r["colour_weight"]*colour_score + r["rise_weight"]*rise_score + bonus
+            for field, value in adjustments.items():
+                if field.endswith(("_bonus","_penalty")) and value:
+                    selection_reason += f"; {field}={value:.3f}"
+        rows.append({**target, **trend, **ml, **brightness, **colour, **duration, **adjustments,
             "current_phase": phase, "selection_reason": selection_reason, "ml_tde_bonus": tde_bonus,
             "selected": not reasons, "reasons": "; ".join(reasons),
             "observing_eligible": not reasons and not observing_reasons,
@@ -2998,7 +3070,7 @@ def live_data(config, root, runtime, as_of):
     canonical, aliases = canonicalize(native_candidates, discovery["crossmatch_radius_arcsec"])
     canonical = add_context(canonical, config, root)
     canonical = add_desi_context(canonical, config, root, runtime)
-    canonical = add_suite_catalogs(canonical, config, root, runtime)
+    canonical = add_suite_catalogs(canonical, config, root, runtime, defer_review=True)
     canonical["ml_status"], canonical["ml_probabilities"] = "not_requested", "[]"
     canonical = check_all_candidate_ml(canonical, runtime, as_of)
     chosen_keys = {aliases[str(k)] for k in search_seeds.object_key if str(k) in aliases}
@@ -3400,6 +3472,11 @@ def export_run(folder, review, top, bins, photometry, colours, reports, history_
         "desi_agn_sep_arcsec", "desi_agn_targetid", "desi_agn_flags", "desi_agn_spectrum_url",
         "review_flags"]
     if config["suite"]["enabled"]:
+        summary_columns += ["near_high","prior_limit","prior_variability","early_bonus",
+            "near_high_bonus","limit_bonus","max_ml_agn","agn_penalty","age_penalty",
+            "variability_penalty","shared_adjustment","rate_fit_series","rate_fit_nights",
+            "rate_fit_detections","rate_fit_age_days","brightening_mag_day","brightening_error",
+            "rate_bonus"]
         summary_columns += list(ps1_context.FIELDS) + ["selection_profile", "physical_score", "wise_agn_penalty", "ml_atat_tde_probability",
                             "ml_bhrf_tde_probability", "ml_consensus_flags", "ml_model_evidence",
                             "gaia_status", "gaia_source_id", "gaia_sep_arcsec", "gaia_stellar_evidence",
@@ -3739,7 +3816,7 @@ def main(argv=None):
             elif refreshed:
                 candidates, photometry, histories, reports, _, previous = refreshed
                 candidates = add_desi_context(candidates, config, root, runtime)
-                candidates = add_suite_catalogs(candidates, config, root, runtime)
+                candidates = add_suite_catalogs(candidates, config, root, runtime, defer_review=True)
                 runtime.issues.extend(previous.get("source_issues", []))
                 source_run = args.recover_run or args.refresh_run
                 runtime.events.append({"stage": "saved_run_recovery" if args.recover_run else "ATLAS_refresh", "source_run": str(Path(source_run).resolve()),
@@ -3805,6 +3882,9 @@ def main(argv=None):
             state_map = atlas.groupby("object_key").state.agg(lambda values: "; ".join(dict.fromkeys(values))) if len(atlas) else pd.Series(dtype=str)
             review["atlas_state"] = review.object_key.map(state_map).fillna("not_requested")
             top = ranked_provisional(review).head(config["ranking"]["top_n"]).copy()
+            if args.mode == "live" and config["suite"]["enabled"]:
+                review = shortlist_context(review, config, root, runtime)
+                top = ranked_provisional(review).head(config["ranking"]["top_n"]).copy()
             result = export_run(folder, review, top, bins, photometry, colours, reports, histories,
                                 atlas, config, runtime, started, args.mode, as_of, publish=args.publish,
                                 ml_probabilities=ml_probabilities, ml_status=ml_status, pre_atlas=pre_atlas,
@@ -3830,7 +3910,7 @@ def main(argv=None):
                     LOG.info("%s: %s targets -> %s", name, pv["targets"], dest)
                 ready = args.publish and all(v["publication_checks_passed"] for _,v in all_results)
                 if ready:
-                    # Stage all four outputs first; expose markers only when all pass.
+                    # Stage all outputs first; expose markers only when all pass.
                     for dest, v in all_results:
                         draft = dest / v["metadata"]
                         marker = draft.with_name(draft.name.replace("_draft.yaml", "_meta.yaml"))

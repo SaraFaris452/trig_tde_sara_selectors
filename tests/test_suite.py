@@ -124,6 +124,9 @@ def test_full_publication_mock(tmp_path,monkeypatch):
     path=tmp_path/"gaia.csv"
     pd.DataFrame([["123",0.,0.,1.,10.,0.,0.,1.,1.,1.]],columns=s.gaia_context.COLUMNS+["ruwe"]).to_csv(path,index=False)
     cfg["context"]["gaia_file"]=str(path)
+    path=tmp_path/"ps1.csv"
+    pd.DataFrame([["9",0.,0.,.2]],columns=["objid","ra","dec","ps_score"]).to_csv(path,index=False)
+    cfg["context"]["ps1_file"]=str(path)
     cfgpath=tmp_path/"config.yaml"
     cfgpath.write_text(yaml.safe_dump(cfg))
     monkeypatch.setattr(s,"live_data",lambda c,r,rt,t: s.demo_data(c,t))

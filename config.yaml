@@ -1,11 +1,11 @@
-# Four-profile suite: identical hard cuts, different ranking.
+# Five-profile suite: identical hard cuts, different ranking.
 # Dec >= -25 is provisional, not the confirmed SDSS footprint.
 selector:
   name: trig_tde_sara_shared
   owner: Sara Faris
   chpc_username: u6080952
   repo: https://github.com/SaraFaris452/trig_tde_sara_selectors
-  tag: 0.6.4
+  tag: 0.6.6
   mode: singular
 discovery:
   lookback_days: 20.0
@@ -97,7 +97,7 @@ context:
   ea_file: null
   ea_radius_arcsec: 2.0
   agn_file: null
-  # Read-only Utah database queries shared by all four profiles.
+  # Read-only Utah database queries shared by all profiles.
   desi_agn_db_sql: sql/desi.sql
   sdss_agn_db_sql: sql/sdss.sql
   db_query_timeout_seconds: 60.0
