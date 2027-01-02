@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SDSS-VI TDE selectors with shared data retrieval and five ranking profiles.
+"""SDSS-VI TDE selectors with shared data retrieval and four ranking profiles.
 
 Survey parsers and the bounded Lasair/ATLAS clients adapt Sara Faris's supplied
 nuclear_tde_pipeline_v5 (December 2026). Missing measurements stay provisional.
@@ -49,17 +49,17 @@ import selector_suite
 import shutil
 from copy import deepcopy
 iers.conf.auto_download = False
-VERSION = "0.6.8"
+VERSION = "0.7.0"
 LOG = logging.getLogger("trig_tde_sara")
 ENDPOINTS = {"LSST": "https://api.lasair.lsst.ac.uk/api", "ZTF": "https://lasair-ztf.lsst.ac.uk/api"}
 DEFAULTS = {
     "selector": {"name": "trig_tde_sara", "owner": "Sara Faris", "chpc_username": "u6080952",
                  "repo": "", "tag": VERSION, "mode": "singular"},
     "discovery": {"lookback_days": 20., "pool_days": 20., "mag_limit": 23., "surveys": ["LSST", "ZTF"],
-                  "max_query_rows": 10000, "page_size": 1000, "max_history_targets": 1000,
+                  "max_query_rows": 10000, "page_size": 1000, "max_history_targets": 2000,
                   "tns_mode": "reported", "tns_seeds": True, "max_tns_seeds": 30,
                   "tns_staged_file": None, "crossmatch_radius_arcsec": .7,
-                  "history_batch_size": 10, "counterpart_max_seconds": 90.},
+                  "history_batch_size": 10, "counterpart_max_seconds": 300.},
     "cuts": {"mag_limit": 21., "nuclear_radius_arcsec": 1., "min_detections": 2,
              "min_nights": 2, "enforce_min_detections": False, "exclude_fading": True, "sherlock_classes": ["NT", "SN"], "include_agn": False,
              "excluded_tns_prefixes": ["SN", "CV", "VS", "AGN"], "exclude_confirmed_sne": True, "exclude_confirmed_tdes": False,
@@ -84,7 +84,7 @@ DEFAULTS = {
                 "desi_agn_file": None, "desi_agn_required": False, "desi_agn_radius_arcsec": 1.,
                 "desi_agn_veto_bits": desi_agn.DEFAULT_VETO_BITS, "desi_agn_allowed_zwarn": [0],
                 "desi_agn_include_qso": True,
-                "sdss_agn_file": None, "milliquas_agn_file": None, "wise_agn_file": None,
+                "sdss_agn_file": None, "milliquas_agn_file": None, "wise_agn_file": None, "wise_from_desi": False,
                 "sdss_agn_radius_arcsec": 1., "milliquas_agn_radius_arcsec": 1., "wise_agn_radius_arcsec": 2.,
                 "desi_agn_db_sql": None, "sdss_agn_db_sql": None, "db_query_timeout_seconds": 60.,
                 "gaia_file": None, "gaia_db_sql": None, "gaia_radius_arcsec": 1., "gaia_sigma": 5.,
@@ -249,6 +249,8 @@ def read_config(path=None):
         for key in ("early_bonus","rising_bonus","new_bonus","reddening_penalty","fading_penalty","possible_fade_penalty","limit_bonus","agn_penalty","variability_penalty"):
             if type(config["suite"][key]) not in (int,float) or not 0 <= config["suite"][key] <= 1:
                 raise ValueError("Invalid suite ranking adjustment")
+        if not isinstance(ctx["wise_from_desi"], bool) or "WISE_ANY_AGN" in ctx["desi_agn_veto_bits"]:
+            raise ValueError("Use a boolean wise_from_desi. WISE_ANY_AGN is ranking evidence only.")
         for prefix in ("sdss_agn", "milliquas_agn", "wise_agn"):
             if not 0 < ctx[prefix + "_radius_arcsec"] <= 10:
                 raise ValueError("Invalid catalog match radius")
@@ -798,6 +800,36 @@ def selected_ml_records(records, config):
     return chosen
 
 
+def uses_desi_ir(config):
+    ctx = config["context"]
+    return bool(ctx["wise_from_desi"] and (ctx["desi_agn_db_sql"] or ctx["desi_agn_file"]))
+
+
+def merge_wise_evidence(out, local):
+    """Combine optional R90 and DESI WISE matches with one ranking adjustment."""
+    if out.empty:
+        return
+    if "desi_wise_count" not in out:
+        raise ValueError("DESI WISE evidence was not computed")
+    hit = out.desi_wise_count.gt(0)
+    if not local:
+        out.loc[out.desi_agn_status.ne("invalid_candidate_coordinates"),"wise_agn_status"] = "no_desi_wise_evidence"
+        out.loc[out.desi_agn_status.eq("invalid_candidate_coordinates"),"wise_agn_status"] = "invalid_candidate_coordinates"
+    for col in ("wise_agn_n_matches", "wise_agn_n_qualifying_matches"):
+        out[col] += out.desi_wise_count
+    # Prefer a direct R90 ID when present. Keep the separate DESI ID for audit.
+    only = hit & ~out.wise_agn_match
+    both = hit & out.wise_agn_match
+    out.loc[only,"wise_agn_source_id"] = out.loc[only,"desi_wise_targetid"]
+    out.loc[only,"wise_agn_sep_arcsec"] = out.loc[only,"desi_wise_sep_arcsec"]
+    out.loc[only,"wise_agn_classification"] = "WISE_ANY_AGN"
+    out.loc[only,"wise_agn_reference"] = "DESI DR1 agngal v1.0 bit 15"
+    out.loc[both,"wise_agn_classification"] = "WISE_R90 + WISE_ANY_AGN"
+    out.loc[both,"wise_agn_reference"] = "Assef et al. 2018 R90 + DESI DR1 agngal v1.0 bit 15"
+    out.loc[hit,"wise_agn_match"] = True
+    out.loc[hit,"wise_agn_status"] = "wise_agn_candidate"
+
+
 def add_suite_catalogs(candidates, config, root, runtime=None, *, defer_review=False):
     if not config["suite"]["enabled"]:
         return candidates
@@ -812,8 +844,12 @@ def add_suite_catalogs(candidates, config, root, runtime=None, *, defer_review=F
         else:
             out = agn_catalogs.match_index(out, path, prefix, config["context"][prefix + "_radius_arcsec"],
                                           runtime.check_time if runtime else None)
+        source = "sdss6db" if sql else ("local" if path else "not_configured")
+        if prefix == "wise_agn" and uses_desi_ir(config):
+            merge_wise_evidence(out, path is not None)
+            source = "DESI WISE_ANY_AGN" + (" + local R90" if path else "")
         if runtime:
-            runtime.events.append({"stage": prefix, "file": str(path) if path and not sql else None, "source": "sdss6db" if sql else "local",
+            runtime.events.append({"stage": prefix, "file": str(path) if path and not sql else None, "source": source,
                "status_counts": {str(k):int(v) for k,v in out[prefix+"_status"].value_counts().items()}})
     if defer_review:
         out = out.drop(columns=[k for k in out if k.startswith(("gaia_", "ps1_"))])
@@ -1640,7 +1676,15 @@ def evaluate(candidates, photometry, config, as_of, history_status=None, _featur
                 brightness["latest_mag_age_days"], ml, config, as_of, number)
             bonus = duration_bonus + adjustments["shared_adjustment"]
             combined_score = r["colour_weight"]*colour_score + r["rise_weight"]*rise_score + bonus
+            # The physical profile supplies the WISE term for ATLAS/TNS priority.
+            # Final rankings rebuild the base from its components (no double subtraction).
+            ir = config["profiles"]["physical"]["wise_penalty"] if truth(target.get("wise_agn_match")) else 0.
+            bonus -= ir
+            combined_score -= ir
+            adjustments["wise_agn_penalty"] = ir
             for field, value in adjustments.items():
+                if field == "wise_agn_penalty":
+                    continue
                 if field.endswith(("_bonus","_penalty")) and value:
                     selection_reason += f"; {field}={value:.3f}"
         phase_known = (phase != "insufficient" if config["suite"]["enabled"]
@@ -2635,6 +2679,33 @@ def parse_alerce_lsst(payload, key):
     return parse_lsst(transformed, key, broker="ALeRCE")
 
 
+def history_population(canonical, config):
+    """Count unique objects after context cuts, separating ML vetoes from missing data."""
+    eligible, rejected = set(), set()
+    for row in canonical.to_dict("records"):
+        if context_reasons(row, config):
+            continue
+        if ml_assessment(row, config)["ml_veto"]:
+            rejected.add(row["object_key"])
+        else:
+            eligible.add(row["object_key"])
+    return eligible, rejected
+
+
+def report_history_coverage(canonical, data, runtime):
+    """Recheck eligibility after TNS enrichment, before adding ATLAS photometry."""
+    eligible, rejected = history_population(canonical, runtime.config)
+    covered = eligible.intersection(data.object_key) if len(data) else set()
+    missing = len(eligible - covered)
+    runtime.events.append({"stage": "history coverage before ATLAS",
+                           "eligible": len(eligible), "covered": len(covered),
+                           "pending": missing, "ml_rejected": len(rejected)})
+    LOG.info("History coverage: %s/%s eligible objects have photometry before ATLAS, "
+             "%s pending, %s excluded by ML", len(covered), len(eligible), missing, len(rejected))
+    if missing:
+        runtime.issue("history coverage", f"{missing} eligible objects still need photometry before ATLAS")
+
+
 def alerce_histories(native, canonical, aliases, runtime, as_of):
     """Fetch the eligible cohort, not an arbitrary first-60 sample.
 
@@ -2644,8 +2715,7 @@ def alerce_histories(native, canonical, aliases, runtime, as_of):
     options = runtime.config["alerce"]
     if not options["enabled"]:
         return empty_photometry(), pd.DataFrame(), set()
-    eligible = {r["object_key"] for r in canonical.to_dict("records")
-                if not context_reasons(r, runtime.config) and not ml_assessment(r, runtime.config)["ml_veto"]}
+    eligible, _ = history_population(canonical, runtime.config)
     targets = [r for r in native.to_dict("records") if r["survey"] in ENDPOINTS and aliases[r["object_key"]] in eligible]
     folder = runtime.cache / "alerce_histories"
     folder.mkdir(parents=True, exist_ok=True)
@@ -3004,7 +3074,7 @@ def fair_history_seeds(pre, config, runtime):
     order = [g[i] for i in range(max((len(g) for g in groups), default=0)) for g in groups if i < len(g)]
     chosen = eligible.loc[order].head(config["discovery"]["max_history_targets"]).drop(columns="_last_attempt")
     if len(eligible) > len(chosen):
-        runtime.issue("history coverage", f"History fetch cap {len(chosen)} of {len(eligible)} eligible seeds; unfetched candidates stay provisional")
+        runtime.issue("history seed selection", f"Selected {len(chosen)} of {len(eligible)} seeds before ML screening")
     return chosen, progress
 
 
@@ -3091,8 +3161,8 @@ def live_data(config, root, runtime, as_of):
     canonical["ml_status"], canonical["ml_probabilities"] = "not_requested", "[]"
     canonical = check_all_candidate_ml(canonical, runtime, as_of)
     chosen_keys = {aliases[str(k)] for k in search_seeds.object_key if str(k) in aliases}
-    chosen_keys -= {row["object_key"] for row in canonical.to_dict("records")
-                    if context_reasons(row, config) or ml_assessment(row, config)["ml_veto"]}
+    eligible_keys, _ = history_population(canonical, config)
+    chosen_keys.intersection_update(eligible_keys)
     histories, status, reports, blocked = [], [], [], set()
     public_data, public_status, public_complete = alerce_histories(native_candidates, canonical, aliases, runtime, as_of)
     if len(public_data):
@@ -3191,26 +3261,31 @@ def live_data(config, root, runtime, as_of):
             try:
                 pos = SkyCoord(float(payload["radeg"]) * u.deg, float(payload["decdeg"]) * u.deg)
                 target = SkyCoord(float(row.ra) * u.deg, float(row.dec) * u.deg)
-                if pos.separation(target).arcsec > discovery["crossmatch_radius_arcsec"]:
-                    raise AccessError("TNS object coordinates disagree with accepted position")
+                offset = float(pos.separation(target).arcsec)
+                radius = discovery["crossmatch_radius_arcsec"]
+                if not np.isfinite(offset) or offset > radius:
+                    detail = (f"{row.object_key} / TNS {name}: separation {offset:.6f} arcsec "
+                              f"(limit {radius:g} arcsec), skipped TNS photometry")
+                    runtime.issue("TNS photometry", detail)
+                    status.append({"object_key": row.object_key, "native_key": "TNS:" + name,
+                                   "provider": "TNS", "status": "position_mismatch", "points": 0,
+                                   "tns_name": name, "tns_separation_arcsec": offset,
+                                   "tns_match_radius_arcsec": radius, "detail": detail})
+                    continue
                 typ = payload.get("object_type", "")
                 typ = typ.get("name", "") if isinstance(typ, dict) else str(typ)
                 for column, value in (("tns_type", typ), ("tns_prefix", str(payload.get("name_prefix", "")))):
                     canonical.loc[idx, column] = ";".join(sorted({str(v) for v in (row.get(column, ""), value) if v}))
                 data, raw_reports = parse_tns_reports(payload, row.object_key, config)
-                histories.append(data)
+                if not data.empty:
+                    histories.append(data)
                 reports.extend(raw_reports)
                 status.append({"object_key": row.object_key, "native_key": "TNS:" + name, "provider": "TNS", "status": tns_state, "points": len(data)})
             except (AccessError, ValueError, KeyError) as exc:
                 runtime.issue("TNS photometry", exc)
     canonical = add_context(canonical, config, root)
     data = clean_photometry(pd.concat(histories, ignore_index=True)) if histories else empty_photometry()
-    eligible = canonical[canonical.apply(lambda row: not context_reasons(row.to_dict(), config), axis=1)] if len(canonical) else canonical
-    covered = set(data.object_key) if len(data) else set()
-    missing = len(eligible[~eligible.object_key.isin(covered)])
-    LOG.info("History coverage: %s/%s eligible objects have retrieved photometry; %s remain pending", len(eligible) - missing, len(eligible), missing)
-    if missing:
-        runtime.issue("history coverage", f"{missing} eligible objects have no retrieved photometry; pending, not rejected")
+    report_history_coverage(canonical, data, runtime)
     for survey, client in clients.items():
         runtime.events.append({"stage": "api_usage", "survey": survey, "new_http_calls": client.calls,
                                "cache_hits": sum(x.get("cached", False) for x in client.audit)})
@@ -3323,7 +3398,7 @@ def atlas_histories(candidates, top, runtime, as_of, submit=False, collect=True)
 
 
 def wait_for_atlas(candidates, submitted, photometry, runtime, as_of):
-    """Poll only this run's accepted/reused top-ten tasks, within one deadline.
+    """Poll only this run's accepted/reused shortlisted tasks, within one deadline.
 
     Return completed measurements even if other tasks remain queued. No POST
     is sent here, and all waiting is charged to the original run's budget.
@@ -3351,7 +3426,7 @@ def wait_for_atlas(candidates, submitted, photometry, runtime, as_of):
             if not (j.get("result_path") and Path(j["result_path"]).exists()) and j.get("state") != "failed"}
     state = tasks()
     outstanding = pending(state)
-    LOG.info("ATLAS wait: watching %s top-ten requests; %s still pending; output time is reserved", len(watched), len(outstanding))
+    LOG.info("ATLAS wait: watching %s shortlisted requests; %s still pending; output time is reserved", len(watched), len(outstanding))
     while outstanding and time.monotonic() < deadline:
         if time.monotonic() < runtime.atlas_retry_until:
             pause = min(60., runtime.atlas_retry_until - time.monotonic(), deadline - time.monotonic())
@@ -3495,7 +3570,7 @@ def export_run(folder, review, top, bins, photometry, colours, reports, history_
             "variability_penalty","shared_adjustment","rate_fit_series","rate_fit_nights",
             "rate_fit_detections","rate_fit_age_days","brightening_mag_day","brightening_error",
             "rate_bonus"]
-        summary_columns += list(ps1_context.FIELDS) + ["selection_profile", "physical_score", "wise_agn_penalty", "ml_atat_tde_probability",
+        summary_columns += list(ps1_context.FIELDS) + ["selection_profile", "physical_score", "desi_wise_count", "desi_wise_targetid", "desi_wise_sep_arcsec", "wise_agn_penalty", "ml_atat_tde_probability",
                             "ml_bhrf_tde_probability", "ml_consensus_flags", "ml_model_evidence",
                             "gaia_status", "gaia_source_id", "gaia_sep_arcsec", "gaia_stellar_evidence",
                             "gaia_parallax_over_error", "gaia_pm_significance", "gaia_ruwe"] + [
@@ -3543,6 +3618,8 @@ def export_run(folder, review, top, bins, photometry, colours, reports, history_
         publication_issues.append("Real GitHub repository URL has not been configured")
     if config["suite"]["enabled"]:
         for prefix in ("desi_agn","sdss_agn","milliquas_agn","wise_agn","gaia"):
+            if prefix == "wise_agn" and uses_desi_ir(config):
+                continue
             if not config["context"].get(prefix+"_file") and not config["context"].get(prefix+"_db_sql"):
                 publication_issues.append(prefix+" catalogue is not configured")
     if config["suite"]["enabled"] and not config["suite"]["footprint_confirmed"]:
@@ -3572,7 +3649,7 @@ def export_run(folder, review, top, bins, photometry, colours, reports, history_
             "targets_returned": len(observing), "provisional_candidates": len(provisional), "source_issues": runtime.issues,
             "publication_issues": publication_issues,
             "publication_checks_passed": publication_checks_passed,
-            "atlas_note": "Top-ten jobs checked until ready or the run deadline; final ranking uses available results",
+            "atlas_note": f"Up to {config['atlas']['top_n']} shared requests. Final ranking uses available results.",
             "ranking": config["ranking"], "cuts": config["cuts"],
             "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}}
     if config["suite"]["enabled"]:
@@ -3589,7 +3666,7 @@ def export_run(folder, review, top, bins, photometry, colours, reports, history_
     summary = {"candidate_records": len(review), "selected": int(review.selected.sum()) if len(review) else 0,
                "provisional_candidates": len(provisional), "ranked_preview": len(top), "observing_targets": len(observing),
                "assessed_ranked_candidates": int(review["rank"].notna().sum()) if len(review) else 0,
-               "pending_histories": int(review.rank_state.eq("pending_history").sum()) if len(review) and "rank_state" in review else 0,
+               "pending_histories": int(review.assessment_state.eq("not_assessed").sum()) if "assessment_state" in review else 0,
                "atlas_results_incorporated": bool(review.atlas_points.gt(0).any()) if len(review) and "atlas_points" in review else False,
                "rejection_counts": {str(k): int(v) for k, v in review.loc[~review.selected, "reasons"].value_counts().items()} if len(review) else {},
                "brightness_counts": {str(k): int(v) for k, v in provisional.observing_reasons.value_counts().items()} if len(provisional) else {},
@@ -3717,7 +3794,7 @@ def main(argv=None):
     parser.add_argument("--mode", choices=["demo", "live", "replay"], default="live")
     parser.add_argument("--replay-run", help="Saved run directory for --mode replay; original UTC cutoff is reused")
     parser.add_argument("--refresh-run", help="Reuse saved discovery, collect ready ATLAS results and rerank; ML may be checked for replacements")
-    parser.add_argument("--recover-run", help="Recover a saved run at its original cutoff: reuse histories, check ML and request/reuse top-10 ATLAS jobs")
+    parser.add_argument("--recover-run", help="Recover a saved run at its original cutoff: reuse histories, check ML and request/reuse shortlisted ATLAS jobs")
     parser.add_argument("--config", default=str(Path(__file__).with_name("config.yaml")))
     parser.add_argument("--env-file", default=os.getenv("TDE_ENV_FILE", "~/TDE_private/credentials.env"))
     parser.add_argument("--output-root")
@@ -3755,7 +3832,11 @@ def main(argv=None):
                     if args.mode == "replay":
                         raise ValueError("Offline replay needs local catalog indices, not database queries")
                     continue
+                if prefix == "wise_agn" and not val and uses_desi_ir(config):
+                    continue
                 if not val or not resolve_path(val, root).is_file():
+                    if val and prefix == "wise_agn":
+                        raise ValueError("Configured R90 index is missing: " + str(val))
                     if prefix in ("milliquas_agn","wise_agn") and not args.publish:
                         # Future optional catalogs may remain absent in a draft.
                         config["context"][opt] = None
@@ -3817,6 +3898,13 @@ def main(argv=None):
             datefmt="%Y-%m-%d %H:%M:%S%z",
             handlers=[logging.StreamHandler(), logging.FileHandler(folder / "run.log")], force=True)
         as_of = replay[4] if replay else refreshed[4] if args.recover_run else explicit_cutoff if explicit_cutoff is not None else float(Time(started).mjd)
+        if args.publish and os.getenv("TDE_DAILY_END"):
+            # Stop acquiring data early enough to re-rank and export all lists.
+            budget = config["runtime"]
+            budget["max_runtime_seconds"] = min(budget["max_runtime_seconds"],
+                int(os.environ["TDE_DAILY_END"]) - time.time() - 60)
+            if budget["max_runtime_seconds"] <= budget["reserve_output_seconds"] + budget["reserve_atlas_seconds"]:
+                raise ValueError("Late queue start: insufficient time before 11:45 Utah. No requests made.")
         runtime = Runtime(config, cache)
         runtime.offline_ps1 = args.mode == "replay"
         for prefix in missing_catalogs:
@@ -3927,6 +4015,8 @@ def main(argv=None):
                     all_results.append((dest, pv))
                     LOG.info("%s: %s targets -> %s", name, pv["targets"], dest)
                 ready = args.publish and all(v["publication_checks_passed"] for _,v in all_results)
+                if ready and os.getenv("TDE_DAILY_END") and time.time() >= int(os.environ["TDE_DAILY_END"]) - 30:
+                    raise ValueError("Too close to the daily cutoff for publication. Drafts retained.")
                 if ready:
                     # Stage all outputs first; expose markers only when all pass.
                     for dest, v in all_results:
@@ -3940,11 +4030,22 @@ def main(argv=None):
                     {"directory":str(d),"targets":v["targets"],"metadata":v["metadata"],
                      "publication_issues":v["publication_issues"]} for d,v in all_results],
                     "published":bool(ready),"shared_run":str(folder)})
+        if config["suite"]["enabled"]:
+            # Keep one interactive review in the private work folder, outside Collector directories.
+            # It uses only completed files. Plotting failures cannot invalidate an export.
+            try:
+                from tools.review_tde import review as build_light_curves
+                page = build_light_curves(folder, folder.name,
+                    {key: output / name / folder.name for key, name in selector_suite.PROFILES.items()})
+                LOG.info("Light curves: %s", page)
+            except Exception as exc:
+                LOG.warning("Targets saved. Could not generate light_curves.html (%s). Use tools/review_tde.py locally.", type(exc).__name__)
         LOG.info("%s run: %s provisional candidates; %s observing targets (latest magnitude <= %s); outputs: %s",
                  args.mode, result["selection_summary"]["provisional_candidates"], result["targets"], config["cuts"]["mag_limit"], folder)
         LOG.info("Assessment counts: %s", result["selection_summary"]["assessment_counts"])
-        LOG.info("Final exported targets: %s; ML rejections: %s (rejected, not retained)",
-                 result["targets"], result["selection_summary"]["assessment_counts"].get("ml_rejected", 0))
+        ml_rule = "ATAT and BHRF agree on AGN or stellar class" if config["suite"]["enabled"] else "contaminant threshold"
+        LOG.info("Final exported targets: %s; ML rejections: %s (%s)",
+                 result["targets"], result["selection_summary"]["assessment_counts"].get("ml_rejected", 0), ml_rule)
         if args.mode == "demo":
             LOG.info("All demo targets are synthetic. No network requests or ATLAS jobs were made.")
         elif args.mode == "replay":

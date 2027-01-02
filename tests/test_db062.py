@@ -31,6 +31,7 @@ def test_db_defaults_and_matching(monkeypatch):
     d=s.add_suite_catalogs(s.add_desi_context(c,cfg,ROOT),cfg,ROOT)
     assert seen==['desi','sdss','gaia','ps1']
     assert d.desi_agn_match.tolist()==[True,False,False]
+    assert d.wise_agn_match.tolist()==[False,True,False]
     assert d.sdss_agn_match.tolist()==[False,False,True]
     assert d.gaia_stellar_evidence.tolist()==d.ps1_pointlike.tolist()==[False,True,False]
     sql=ps.spatial_query({ps.STACK:['objID','raStack','decStack','primaryDetection'],ps.PSC:['objid','ps_score']})

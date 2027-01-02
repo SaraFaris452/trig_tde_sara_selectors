@@ -2,10 +2,11 @@
 # Stage release files on a new branch for review.
 set -euo pipefail
 src="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-dest="$HOME/TDE_github_update_v068"
+dest="$HOME/TDE_github_update_v070"
 git clone https://github.com/SaraFaris452/trig_tde_sara_selectors.git "$dest"
 cd "$dest"
-git checkout -b selectors-v068
+git checkout -b selectors-v070
+git rm --ignore-unmatch -- profiles/wise/config.yaml profiles/wise/README.md
 while IFS= read -r name; do
   mkdir -p "$(dirname "$name")"
   cp "$src/$name" "$name"
@@ -28,8 +29,6 @@ profiles/physical/README.md
 profiles/physical/config.yaml
 profiles/rise/README.md
 profiles/rise/config.yaml
-profiles/wise/README.md
-profiles/wise/config.yaml
 ps1_context.py
 requirements-db.txt
 requirements.txt
@@ -37,6 +36,8 @@ selector.py
 selector_suite.py
 slurm/collector_stanza.yaml
 slurm/install_daily_schedule.py
+slurm/daily.py
+slurm/wiki.tsv
 slurm/run_utah.sh
 slurm/slurm_daily.scrontab
 slurm/slurm_live.sbatch
@@ -58,10 +59,12 @@ tests/test_profiles.py
 tests/test_selector.py
 tests/test_shortlist_context.py
 tests/test_suite.py
+tests/test_four.py
 tests/test_v050.py
 tools/prepare_update.sh
 tools/requirements-review.txt
 tools/review_candidates.py
+tools/review_tde.py
 tools/review_utah.sh
 tools/run_local.sh
 RELEASE_FILES

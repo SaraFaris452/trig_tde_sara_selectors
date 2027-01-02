@@ -21,6 +21,12 @@ def merge_schedule(existing, block):
     if existing.count(BEGIN) != existing.count(END) or existing.count(BEGIN) > 1:
         raise ValueError('Malformed managed schedule markers; nothing was installed.')
     if BEGIN in existing:
+        if existing.index(END) < existing.index(BEGIN):
+            raise ValueError("Reversed schedule markers. Nothing changed.")
+        outside = existing.split(BEGIN,1)[0] + existing.split(END,1)[1]
+        if block and any(line.strip() and not line.lstrip().startswith("#") and
+                         "trig_tde_sara" in line for line in outside.splitlines()):
+            raise ValueError("Additional unmarked TDE schedule. Nothing changed.")
         first, after_first = existing.split(BEGIN, 1)
         _, last = after_first.split(END, 1)
         return first + block.rstrip('\n') + last
@@ -47,6 +53,25 @@ def main():
         print('\nPREVIEW ONLY: no schedule has been installed.')
         print('Run on a Notchpeak login node after verifying its controller uses Utah local time.')
         return 0
+    if args.install:
+        # The old 11:00 job may still be the only working production run.
+        import sys
+        repo = root.parent
+        sys.path.insert(0,str(repo))
+        import selector
+        cfg = selector.read_config(repo/"config.yaml")
+        if not cfg["suite"]["footprint_confirmed"] or not cfg["observing"]["ir_policy_confirmed"]:
+            raise ValueError("Footprint and IR policy still unconfirmed. Existing schedule preserved.")
+        base = Path(os.getenv("DUE_ROOT","/uufs/chpc.utah.edu/common/home/sdss10/sdss6work/due"))
+        for name in selector.selector_suite.PROFILES.values():
+            if not (base/"selectors"/cfg["selector"]["chpc_username"]/name).is_dir():
+                raise ValueError("Missing Collector directory for "+name+". Existing schedule preserved.")
+        for cat in ("desi_agn", "sdss_agn", "milliquas_agn", "wise_agn", "gaia"):
+            if cat == "wise_agn" and selector.uses_desi_ir(cfg) and not cfg["context"].get("wise_agn_file"):
+                continue
+            value = cfg["context"].get(cat+"_db_sql") or cfg["context"].get(cat+"_file")
+            if not value or not selector.resolve_path(value,repo).is_file():
+                raise ValueError("Missing publication input for "+cat+". Existing schedule preserved.")
     cfg = run('scontrol', 'show', 'config')
     if cfg.returncode:
         raise ValueError('Could not read Slurm configuration: ' + cfg.stderr.strip())
@@ -93,7 +118,7 @@ def main():
     if not args.remove:
         print('Verify its eligibility time in Utah local time:')
         print("TZ=America/Denver squeue -M notchpeak -u u6080952 --name=trig_tde_sara_suite_daily -O JobID:18,EligibleTime:24,StartTime:24,ReasonList:36")
-        print('EligibleTime should show 11:00; the predicted StartTime can be later because of queueing.')
+        print('EligibleTime should show 10:30; the predicted StartTime can be later because of queueing.')
     return 0
 
 

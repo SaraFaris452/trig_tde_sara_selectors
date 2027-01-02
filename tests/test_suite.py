@@ -37,6 +37,51 @@ def test_no_conditionals_or_stamp():
     branch=[dict(x,classifier_name=x["classifier_name"]+"_stochastic") for x in b]
     assert not assessment(a+branch)["ml_veto"]
     assert not assessment(a+[dict(x,classifier_name="stamp_classifier") for x in b])["ml_veto"]
+
+
+def test_history_coverage_after_veto(tmp_path):
+    cfg = config()
+    assert cfg["discovery"]["max_history_targets"] == 2000
+    assert cfg["discovery"]["counterpart_max_seconds"] == 300
+    assert cfg["discovery"]["crossmatch_radius_arcsec"] == .7
+
+    def target(key, records=(), **changes):
+        return named_target(object_key=key, ml_probabilities=json.dumps(records), **changes)
+
+    agn = {"AGN": .8, "TDE": .2}
+    star = {"Star": .65, "TDE": .35}
+    rows = pd.concat([
+        target("missing_ml"),
+        target("one_vote", model("ATAT", agn)),
+        target("agn", model("ATAT", agn) + model("BHRF", agn)),
+        target("star", model("ATAT", star) + model("BHRF", star)),
+        target("off_nucleus", sep_arcsec=2.),
+    ], ignore_index=True)
+    assert s.history_population(rows, cfg) == ({"missing_ml", "one_vote"}, {"agn", "star"})
+    data = lightcurve(key="missing_ml")
+    rt = s.Runtime(cfg, tmp_path)
+    s.report_history_coverage(rows, data, rt)
+    assert rt.events[-1] == {"stage": "history coverage before ATLAS", "eligible": 2,
+                             "covered": 1, "pending": 1, "ml_rejected": 2}
+    assert len(rt.issues) == 1
+    # A cached curve for a rejected source cannot inflate coverage.
+    rt = s.Runtime(cfg, tmp_path)
+    data = pd.concat([data, lightcurve(key="one_vote"), lightcurve(key="agn")])
+    s.report_history_coverage(rows, data, rt)
+    assert rt.events[-1]["covered"] == 2 and rt.events[-1]["pending"] == 0
+    assert not rt.issues
+    s.report_history_coverage(rows.iloc[2:], s.empty_photometry(), rt)
+    assert rt.events[-1]["eligible"] == 0 and not rt.issues
+
+    # The exported summary counts only unassessed candidates still eligible.
+    review, top, bins, colours = s.evaluate(rows, lightcurve(key="missing_ml"), cfg, ASOF)
+    assert review.set_index("object_key").assessment_state.to_dict()["one_vote"] == "not_assessed"
+    assert (review.assessment_state == "ml_rejected").sum() == 2
+    result = s.export_run(tmp_path, review, top, bins, lightcurve(key="missing_ml"),
+                          colours, pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), cfg,
+                          rt, s.datetime.now(s.timezone.utc), "replay", ASOF)
+    assert result["selection_summary"]["pending_histories"] == 1
+    assert result["selection_summary"]["assessment_counts"]["ml_rejected"] == 2
 def test_catalog_evidence(tmp_path):
     raw=tmp_path/"sdss.csv"; index=tmp_path/"index.csv"
     pd.DataFrame({"specobjid":[1,2,3,4,5],"ra":[10.,10.00015,20.,30.,40.],"dec":[0]*5,
@@ -76,7 +121,11 @@ def test_profile_scores_and_cap():
     base=outputs["physical"].loc[good,"combined_score"]
     assert outputs["atat"].loc[good,"combined_score"]==pytest.approx(base+.08)
     assert outputs["bhrf"].loc[good,"combined_score"]==pytest.approx(base+.02)
-    assert outputs["wise"].loc[good,"combined_score"]==pytest.approx(base-.1)
+    assert set(outputs)=={"physical","atat","bhrf","rise"}
+    review.loc[good,"wise_agn_match"]=False
+    for k,frame in outputs.items():
+        clean=suite.rerank(review,k,cfg,s.ranked_provisional,s.truth)
+        assert frame.loc[good,"combined_score"]==pytest.approx(clean.loc[good,"combined_score"]-.10)
     assert all(o.selected.equals(review.selected) and o.ranking_tier.equals(review.ranking_tier) for o in outputs.values())
     row=outputs["physical"].loc[good]
     many=pd.DataFrame([row.to_dict()|{"object_key":str(i)} for i in range(60)])
@@ -96,6 +145,13 @@ def test_demo_outputs(tmp_path):
         assert len(df)<=50
         schemas.append(df.columns.tolist())
     assert len(runids)==1 and all(x==schemas[0] for x in schemas)
+    stamp=next(iter(runids))
+    page=tmp_path/"out"/"_suite_runs"/stamp/"light_curves.html"
+    html=page.read_text()
+    data=json.loads(html.split('<script id="data" type="application/json">')[1].split("</script>")[0])
+    assert set(data["lists"])==set(suite.PROFILES) and data["stamp"]==stamp
+    assert len(data["objects"]) and any(x["points"] for x in data["objects"].values())
+    assert not list((tmp_path/"out").glob("trig_tde_sara_*/*/*.html"))
 def test_database_adapter_no_hits_and_evidence(tmp_path,monkeypatch):
     c=pd.DataFrame({"ra":[10.],"dec":[0.]})
     q=tmp_path/"verified.sql"
@@ -135,6 +191,8 @@ def test_full_publication_mock(tmp_path,monkeypatch):
         (out/name).mkdir(parents=True)
     args=["--config",str(cfgpath),"--mode","live","--output-root",str(out),"--cache-dir",str(tmp_path/"cache"),"--suite-work-root",str(tmp_path/"work"),"--publish"]
     assert s.main(args)==0
+    assert len(list((tmp_path/"work").glob("*/light_curves.html")))==1
+    assert not list(out.rglob("*.html"))
     for name in suite.PROFILES.values():
         run=next((out/name).iterdir())
         meta=next(run.glob("*_meta.yaml"))

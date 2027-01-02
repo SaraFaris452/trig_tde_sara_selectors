@@ -1,25 +1,16 @@
 # PROPOSED ONLY: Collector owner must confirm current registry keys and approve entries.
 trig_tde_sara_physical:
   fullname: trig_tde_sara_physical
-  description: "Physical ranking; confirmed AGN and consensus ML veto; singular maximum 50"
+  description: "Blue and rising nuclear candidates with a WISE AGN penalty, up to 50"
   object_class: TDEs
   repo: https://github.com/SaraFaris452/trig_tde_sara_selectors
   owner: Sara Faris (u6080952)
   sasdir: ${DUE_ROOT}/selectors/u6080952/trig_tde_sara_physical
   meta_regex: '^([0-9]{8}T[0-9]{6}[+-][0-9]{4}(?:_[0-9]+)?)/trig_tde_sara_physical_\1_meta\.yaml$'
   mode: singular
-trig_tde_sara_wise:
-  fullname: trig_tde_sara_wise
-  description: "Physical plus WISE AGN ranking penalty; singular maximum 50"
-  object_class: TDEs
-  repo: https://github.com/SaraFaris452/trig_tde_sara_selectors
-  owner: Sara Faris (u6080952)
-  sasdir: ${DUE_ROOT}/selectors/u6080952/trig_tde_sara_wise
-  meta_regex: '^([0-9]{8}T[0-9]{6}[+-][0-9]{4}(?:_[0-9]+)?)/trig_tde_sara_wise_\1_meta\.yaml$'
-  mode: singular
 trig_tde_sara_atat:
   fullname: trig_tde_sara_atat
-  description: "Physical plus ATAT TDE rank bonus; singular maximum 50"
+  description: "Physical including WISE penalty plus ATAT TDE rank bonus; singular maximum 50"
   object_class: TDEs
   repo: https://github.com/SaraFaris452/trig_tde_sara_selectors
   owner: Sara Faris (u6080952)
@@ -28,7 +19,7 @@ trig_tde_sara_atat:
   mode: singular
 trig_tde_sara_bhrf:
   fullname: trig_tde_sara_bhrf
-  description: "Physical plus BHRF TDE rank bonus; singular maximum 50"
+  description: "Physical including WISE penalty plus BHRF TDE rank bonus; singular maximum 50"
   object_class: TDEs
   repo: https://github.com/SaraFaris452/trig_tde_sara_selectors
   owner: Sara Faris (u6080952)
@@ -37,7 +28,7 @@ trig_tde_sara_bhrf:
   mode: singular
 trig_tde_sara_rise:
   fullname: trig_tde_sara_rise
-  description: "Physical plus rise rate bonus; singular maximum 50"
+  description: "Physical including WISE penalty plus rise rate bonus; singular maximum 50"
   object_class: TDEs
   repo: https://github.com/SaraFaris452/trig_tde_sara_selectors
   owner: Sara Faris (u6080952)

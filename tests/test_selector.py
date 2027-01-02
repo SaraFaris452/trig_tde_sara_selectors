@@ -1215,8 +1215,8 @@ def test_expired_ml_budget_cannot_empty_an_otherwise_valid_target_list(config,tm
     assert not output['collector_marker_written']
 
 
-@pytest.mark.parametrize('seconds_left',[900.,200.,60.])
-def test_live_ml_precedes_tns_and_tns_reserves_output_time(config,tmp_path,monkeypatch,seconds_left):
+@pytest.mark.parametrize('seconds_left,offset',[(900.,0.),(200.,0.),(60.,0.),(900.,.6),(900.,1.25)])
+def test_live_ml_precedes_tns_and_tns_reserves_output_time(config,tmp_path,monkeypatch,seconds_left,offset):
     config['discovery'].update(surveys=['LSST'],tns_seeds=False)
     config['tns']['photometry']=True
     calls=[]
@@ -1236,7 +1236,7 @@ def test_live_ml_precedes_tns_and_tns_reserves_output_time(config,tmp_path,monke
         return candidates,*s.evaluate(candidates,phot,config,asof,histories,preliminary=preliminary),None,None
     def tns(*a,**k):
         calls.append('TNS')
-        return dict(objname='2026one',radeg=10.,decdeg=0.,photometry=[],object_type='',name_prefix='AT')
+        return dict(objname='2026one',radeg=10.,decdeg=offset/3600,photometry=[],object_type='',name_prefix='AT')
     monkeypatch.setattr(s,'screen_shortlist_ml',classify)
     def cohort(candidates,review,runtime,**kwargs):
         calls.append('ML')
@@ -1249,10 +1249,22 @@ def test_live_ml_precedes_tns_and_tns_reserves_output_time(config,tmp_path,monke
     monkeypatch.setattr(s,'tns_object',tns)
     runtime=s.Runtime(config,tmp_path)
     runtime.started-=config['runtime']['max_runtime_seconds']-seconds_left
-    s.live_data(config,ROOT,runtime,ASOF)
+    candidates, photometry, histories, _ = s.live_data(config,ROOT,runtime,ASOF)
     assert calls[0]=='ML'
     reserve = config['runtime']['reserve_output_seconds'] + config['runtime']['reserve_atlas_seconds']
     assert ('TNS' in calls)==(seconds_left>reserve)
+    mismatches = histories[histories.status.eq("position_mismatch")]
+    if offset > config["discovery"]["crossmatch_radius_arcsec"]:
+        assert len(mismatches) == 1
+        row = mismatches.iloc[0]
+        assert row.tns_name == '2026one' and row.object_key == candidates.iloc[0].object_key
+        assert row.tns_separation_arcsec == pytest.approx(offset)
+        assert row.tns_match_radius_arcsec == .7 and row.points == 0
+        assert any("2026one" in issue["detail"] and "1.250000 arcsec" in issue["detail"]
+                   for issue in runtime.issues)
+        assert set(photometry.survey) == {"LSST"}
+    else:
+        assert mismatches.empty
 
 
 def test_saved_run_recovery_avoids_discovery_reuses_cutoff_and_requests_only_top10(config,tmp_path,monkeypatch):

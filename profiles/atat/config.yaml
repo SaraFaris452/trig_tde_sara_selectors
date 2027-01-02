@@ -1,3 +1,4 @@
 colour_weight: 0.55
 rise_weight: 0.45
+wise_penalty: 0.10
 tde_bonus: 0.1

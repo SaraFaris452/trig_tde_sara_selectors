@@ -1,3 +1,3 @@
 # trig_tde_sara_physical
 
-Prioritizes blue, rising transients and recent discoveries.
+Favors blue, rising nuclear transients. WISE AGN evidence lowers the score by 0.10.

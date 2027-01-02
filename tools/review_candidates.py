@@ -106,7 +106,11 @@ def load_review(run_dir):
             raise ValueError("Observing targets must have unique object_key values")
         targets["rank"] = pd.to_numeric(targets["rank"], errors="raise")
         targets = targets.sort_values("rank", kind="stable").reset_index(drop=True)
-    config = selector.read_config(run / "config_used.yaml")
+    # Plot legacy lists using their saved cuts, without reranking them or
+    # applying current profile definitions to a five-selector snapshot.
+    saved = yaml.safe_load((run / "config_used.yaml").read_text())
+    config = deepcopy(selector.DEFAULTS)
+    config["cuts"].update(saved.get("cuts", {}))
     raw = optional_csv(run / "combined_photometry.csv")
     if len(raw):
         raw = raw[raw.object_key.isin(set(targets.object_key))].copy() if len(targets) else raw.iloc[:0]

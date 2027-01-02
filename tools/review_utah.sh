@@ -44,5 +44,5 @@ echo "Downloading Utah run ${tde_run_name}"
 scp "${tde_ssh_options[@]}" -r -- "${tde_remote}:${tde_run_path}" "${tde_local_root}/utah/"
 cleanup
 trap - EXIT
-"$tde_python" "${repo_dir}/tools/review_candidates.py" \
+"$tde_python" -m tools.review_candidates \
   --run-dir "${tde_local_root}/utah/${tde_run_name}" --open "$@"

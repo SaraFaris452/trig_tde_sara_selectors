@@ -283,10 +283,10 @@ def test_older_than_twenty_day_candidate_is_explicitly_outside_pool(config):
     assert 'discovery window' in review.reasons.iloc[0]
 
 
-def test_slurm_templates_match_forty_five_minutes_and_do_not_submit_nested_jobs():
+def test_slurm_templates_match_seventy_five_minutes_and_do_not_submit_nested_jobs():
     batch = (ROOT/'slurm/slurm_live.sbatch').read_text()
     daily = (ROOT/'slurm/slurm_daily.scrontab').read_text()
-    assert '#SBATCH --time=00:45:00' in batch
-    assert '#SCRON --time=00:45:00' in daily
-    command = next(line for line in daily.splitlines() if line.startswith('0 11 '))
+    assert '#SBATCH --time=01:15:00' in batch
+    assert '#SCRON --time=01:15:00' in daily
+    command = next(line for line in daily.splitlines() if line.startswith('30 10 '))
     assert 'sbatch ' not in command and 'slurm_live.sbatch' in command

@@ -8,7 +8,7 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=8G
-#SBATCH --time=00:45:00
+#SBATCH --time=01:15:00
 #SBATCH --output=slurm-%x-%j.out
 #SBATCH --open-mode=append
 #SBATCH --export=ALL
@@ -21,7 +21,9 @@ for tde_init in "$tde_lmod_root/init/bash" "$tde_lmod_root/lmod/init/bash" "$tde
         break
     fi
 done
-module load python/3.12.4
+if type module >/dev/null 2>&1; then
+    module load python/3.12.4 || echo "Checking the configured Python environment instead."
+fi
 export DUE_ROOT="${DUE_ROOT:-/uufs/chpc.utah.edu/common/home/sdss10/sdss6work/due}"
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1

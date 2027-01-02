@@ -35,7 +35,7 @@ def test_mapping():
 def test_live_shared_and_offline(tmp_path,monkeypatch):
     cfg=config()
     cfg["context"]["sdss_agn_file"]=None
-    cfg["context"].update(sdss_agn_db_sql=None,gaia_db_sql=None)
+    cfg["context"].update(sdss_agn_db_sql=None,gaia_db_sql=None,wise_from_desi=False)
     c,phot,_,_=s.demo_data(cfg,ASOF)
     c=c.head(3)
     phot=phot[phot.object_key.isin(c.object_key)]
@@ -63,7 +63,7 @@ def test_live_shared_and_offline(tmp_path,monkeypatch):
 def test_failure_distinct(tmp_path,monkeypatch):
     cfg=config()
     cfg["context"]["sdss_agn_file"]=None
-    cfg["context"].update(sdss_agn_db_sql=None,gaia_db_sql=None)
+    cfg["context"].update(sdss_agn_db_sql=None,gaia_db_sql=None,wise_from_desi=False)
     rt=s.Runtime(cfg,tmp_path)
     def broken(*a,**kw):
         raise ValueError("PS1 unavailable")
@@ -74,7 +74,7 @@ def test_failure_distinct(tmp_path,monkeypatch):
 def test_local_primary_and_conflict(tmp_path):
     cfg=config()
     cfg["context"]["sdss_agn_file"]=None
-    cfg["context"].update(sdss_agn_db_sql=None,gaia_db_sql=None)
+    cfg["context"].update(sdss_agn_db_sql=None,gaia_db_sql=None,wise_from_desi=False)
     p=tmp_path/"joined.csv"
     p.write_text("objid,ra,dec,ps_score,primaryDetection\n001,0,0,1,0\n002,0.0001,0,0.7,1\n002,0.0001,0,0.95,1\n")
     cfg["context"]["ps1_file"]=str(p)

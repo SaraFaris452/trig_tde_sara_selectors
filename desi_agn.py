@@ -150,6 +150,7 @@ def match_index(candidates, path, *, radius_arcsec=1., veto_bits=DEFAULT_VETO_BI
     veto_mask = sum(1 << AGN_BITS[bit] for bit in set(veto_bits))
     result = candidates.copy()
     defaults = {
+        "desi_wise_count": 0, "desi_wise_targetid": "", "desi_wise_sep_arcsec": np.nan,
         "desi_agn_match": False, "desi_agn_status": "no_agn_evidence_match",
         "desi_agn_n_matches": 0, "desi_agn_n_veto_matches": 0,
         "desi_agn_sep_arcsec": np.nan, "desi_agn_targetid": "",
@@ -209,6 +210,15 @@ def match_index(candidates, path, *, radius_arcsec=1., veto_bits=DEFAULT_VETO_BI
         # Prefer a qualifying AGN over a closer ambiguous spectrum.
         veto, distance, row, detail = min(found, key=lambda m: (not m[0], m[1], str(m[2]["TARGETID"])))
         idx = result.index[valid_indices[i]]
+        # A different nearby row can supply the IR evidence. Do not change
+        # the selected spectroscopic counterpart or veto for this reason.
+        ir_rows = [item for item in found if int(item[2]["AGN_MASKBITS"]) > 0
+                   and int(item[2]["AGN_MASKBITS"]) & (1 << AGN_BITS["WISE_ANY_AGN"])]
+        if ir_rows:
+            _, ir_dist, ir, _ = min(ir_rows, key=lambda m: (m[1],str(m[2]["TARGETID"])))
+            result.at[idx,"desi_wise_count"] = len(ir_rows)
+            result.at[idx,"desi_wise_targetid"] = str(ir["TARGETID"])
+            result.at[idx,"desi_wise_sep_arcsec"] = ir_dist
         tid = str(row["TARGETID"])
         mask = int(row["AGN_MASKBITS"])
         values = {

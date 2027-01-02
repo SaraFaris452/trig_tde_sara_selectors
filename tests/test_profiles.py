@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_profile_snapshot(tmp_path):
     cfg = s.read_config(ROOT/"config.yaml")
-    assert set(cfg["profiles"]) == {"physical","wise","atat","bhrf","rise"}
+    assert set(cfg["profiles"]) == {"physical","atat","bhrf","rise"}
     cfg["profiles"]["bhrf"]["tde_bonus"] = .25
     snapshot = tmp_path/"config_used.yaml"
     snapshot.write_text(yaml.safe_dump(cfg))

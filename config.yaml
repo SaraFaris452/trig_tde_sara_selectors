@@ -1,11 +1,11 @@
-# Five-profile suite: identical hard cuts, different ranking.
+# Four-profile suite: identical hard cuts, different ranking.
 # Dec >= -25 is provisional, not the confirmed SDSS footprint.
 selector:
   name: trig_tde_sara_shared
   owner: Sara Faris
   chpc_username: u6080952
   repo: https://github.com/SaraFaris452/trig_tde_sara_selectors
-  tag: 0.6.8
+  tag: 0.7.0
   mode: singular
 discovery:
   lookback_days: 20.0
@@ -15,7 +15,7 @@ discovery:
   - ZTF
   max_query_rows: 10000
   page_size: 1000
-  max_history_targets: 1000
+  max_history_targets: 2000
   tns_mode: reported
   tns_seeds: true
   max_tns_seeds: 30
@@ -23,7 +23,7 @@ discovery:
   crossmatch_radius_arcsec: 0.7
   mag_limit: 23.0
   history_batch_size: 10
-  counterpart_max_seconds: 90.0
+  counterpart_max_seconds: 300.0
 cuts:
   mag_limit: 21.0
   nuclear_radius_arcsec: 1.0
@@ -133,6 +133,8 @@ context:
   known_tde_radius_arcsec: 1.0
   sdss_agn_file: null
   milliquas_agn_file: null
+  # WISE_ANY_AGN on DESI counterparts. The optional R90 list extends coverage.
+  wise_from_desi: true
   wise_agn_file: null
 tns:
   photometry: true
@@ -145,10 +147,10 @@ tns:
   snapshot_max_seconds: 90.0
 atlas:
   enabled: true
-  top_n: 10
+  top_n: 20
   lookback_days: 120.0
   refresh_days: 1.0
-  max_pending_checks: 10
+  max_pending_checks: 20
   wait_for_results: true
   poll_seconds: 60.0
 observing:
@@ -166,9 +168,9 @@ runtime:
   hourly_budget: 85
   request_budget: 80
   timeout_seconds: 30
-  max_runtime_seconds: 2400.0
+  max_runtime_seconds: 4200.0
   history_cache_hours: 168.0
-  reserve_output_seconds: 180.0
+  reserve_output_seconds: 300.0
   reserve_atlas_seconds: 600.0
 ml:
   enabled: true

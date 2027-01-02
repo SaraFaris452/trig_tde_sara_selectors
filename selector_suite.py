@@ -1,4 +1,4 @@
-"""Conservative five-profile ranking, with no additional survey requests."""
+"""Conservative four-profile ranking, with no additional survey requests."""
 import json
 import re
 from collections import defaultdict
@@ -20,7 +20,7 @@ class _ProfileLoader(yaml.SafeLoader):
 
 
 def load_profiles(folder, saved=None):
-    """Use the resolved snapshot for replay or read all five files at startup."""
+    """Use the resolved snapshot for replay or read all four files at startup."""
     if saved is not None and (not isinstance(saved, dict) or set(saved) != set(PROFILES)):
         raise ValueError("Expected a saved configuration for each selector")
     result = {}
@@ -30,11 +30,9 @@ def load_profiles(folder, saved=None):
             data = saved[name] if saved is not None else yaml.load(path.read_text(), Loader=_ProfileLoader)
         except (OSError, yaml.YAMLError, ValueError) as exc:
             raise ValueError(f"Cannot load {path}: {exc}") from exc
-        keys = {"colour_weight","rise_weight"}
+        keys = {"colour_weight","rise_weight","wise_penalty"}
         if name in ("atat","bhrf"):
             keys.add("tde_bonus")
-        if name == "wise":
-            keys.add("wise_penalty")
         if name == "rise":
             keys.add("rise_rate")
         if not isinstance(data,dict) or set(data) != keys:
@@ -64,7 +62,6 @@ def load_profiles(folder, saved=None):
 
 PROFILES = {
     "physical": "trig_tde_sara_physical",
-    "wise": "trig_tde_sara_wise",
     "atat": "trig_tde_sara_atat",
     "bhrf": "trig_tde_sara_bhrf",
     "rise": "trig_tde_sara_rise",
@@ -280,7 +277,7 @@ def rerank(review, profile, config, ranked_provisional, truth):
     bonus = pd.Series(0., index=out.index)
     rate = out.get("rate_bonus_available", bonus) if profile == "rise" else bonus.copy()
     out["rate_bonus"] = rate
-    penalty = bonus.copy()
+    penalty = out.get("wise_agn_match", pd.Series(False,index=out.index)).map(truth).astype(float) * r["wise_penalty"]
     if profile in ("atat","bhrf"):
         prob = pd.to_numeric(out[f"ml_{profile}_tde_probability"], errors="coerce")
         bonus = prob.fillna(0) * r["tde_bonus"]
@@ -289,11 +286,9 @@ def rerank(review, profile, config, ranked_provisional, truth):
     else:
         out["ml_tde_probability"] = np.nan
         out["ml_tde_class_available"] = False
-    if profile == "wise":
-        penalty = out.get("wise_agn_match", pd.Series(False, index=out.index)).map(truth).astype(float) * r["wise_penalty"]
     out["ml_tde_bonus"] = bonus
     out["wise_agn_penalty"] = penalty
-    out["physical_score"] = base
+    out["physical_score"] = base - penalty
     out["combined_score"] = base + bonus - penalty + rate
     out["bonus_score"] = out.long_rise_bonus + adj + bonus - penalty + rate
     out["selection_reason"] = out.selection_reason + pd.Series([
